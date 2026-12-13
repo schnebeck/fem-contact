@@ -193,6 +193,20 @@ Every refusal is an `Error` with a stable `name()`:
 | `Contact` | the contact state did not settle within 40 rounds |
 | `Stopped`, `Duration` | the caller stopped the calculation, or it ran out of time |
 
+## Running the steps yourself
+
+`analyse` is enough when every step is a set of loads at degrees of freedom. A program with load steps of its own
+(a second solve that keeps the contact state of the first, matrices of its own between reference points, forces
+that depend on the solution) uses the stages in `fem_contact::kernel` directly; the module documentation lists
+them in order. Two hooks keep such a program in charge of the rounds:
+
+- `Contact::settle_with` takes a `Rounds` value. Its `forces` adds forces of the caller before every round, and
+  its `judge` sees the result of the round (changes, open pairs, stresses) and decides whether the step goes on.
+  `Settled::early` tells that the caller ended the step before the pairs settled.
+- `Pair::with_group` numbers the contact face of a pair, so results can be summed per face.
+
+`kernel::set_threads` sets the size of the thread pool before its first use, in place of `FEM_CONTACT_THREADS`.
+
 ## Tips
 
 - Check a new model with `Friction::Sticking` first; it settles in few rounds and shows whether supports and loads

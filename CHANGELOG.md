@@ -3,6 +3,17 @@
 All notable changes of `fem-contact`, newest first. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.0
+
+- **Stages for own load steps:** the module `kernel` opens the stages of a calculation (`Base`, `places`,
+  `transformed`, `springs`, `Contact`, `State`, `Numbering`, `expansion`, `element_stiffness`, `run`) for programs
+  that run their load steps themselves.
+- **Taking part in the rounds:** `Contact::settle_with` takes a `Rounds` value that adds forces before every round
+  and may end the step after a round; `Settled::early` records such an end. `settle` runs with `Plain`, which ends
+  the step when the pairs have settled.
+- **Contact faces:** `Pair::group` and `Pair::with_group` number the face a pair belongs to.
+- **Threads:** `kernel::set_threads` sets the size of the pool before its first use.
+
 ## 0.1.0
 
 First release of the finite element kernel that was developed for the bolted-joint program MCalc, as a library of

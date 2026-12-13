@@ -40,6 +40,8 @@ the generic core of that kernel; everything specific to bolted joints stayed beh
 - **Parallel and controllable:** assembly and factorisation run on a thread pool sized to the physical cores. A
   `Stop` handle ends a running calculation and reports the stage and round it has reached; a time limit and size
   limits guard against runaway models.
+- **Open stages:** programs with load steps of their own build on `fem_contact::kernel`: assembly, fixed places,
+  contact rounds with hooks for forces of their own and an end of the step on their own terms.
 
 ## Scope and limits
 

@@ -90,6 +90,9 @@ has changed more than three times stays open, in later steps as well. A step tha
 ends with `Error::Contact`; with `Options::fallback` the whole calculation then runs again with sticking pairs and
 reports `Sliding::Unsettled`.
 
+A caller of `Contact::settle_with` takes part through `Rounds`: its forces join the step forces before the springs
+of step 1, and after step 4 it may end the step itself, which `Settled::early` records.
+
 ## 8. Friction law (`friction`, `friction_law`)
 
 Each pair has an anchor: the relative tangential position at which it is free of shear. Its distance from the
@@ -148,8 +151,8 @@ pairs or beams.
 
 ## 12. Threads, tracing and stopping (`pool`, `trace`, `watch`)
 
-All work runs on one thread pool with a thread per physical core; `FEM_CONTACT_THREADS` sets another count (at
-most 256). Calculations started side by side share the pool. `FEM_CONTACT_TRACE` writes one line per phase and two
+All work runs on one thread pool with a thread per physical core; `kernel::set_threads` before the first use, or
+else `FEM_CONTACT_THREADS`, sets another count (at most 256). Calculations started side by side share the pool. `FEM_CONTACT_TRACE` writes one line per phase and two
 per contact round to standard error: the factorisation time, the quantiles of the friction demand k·|d| / (μ·p) of
 the closed pairs, the number of changing pairs and the remaining difference of the shear stresses. The watch asks
 the `Stop` handle and the time limit (by default 1800 s) before every round.

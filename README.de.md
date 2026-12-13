@@ -43,6 +43,8 @@ Bibliothek enthält den allgemeinen Teil dieses Kerns; was nur für Schraubenver
 - **Parallel und steuerbar:** Aufbau und Zerlegung laufen auf einem Thread-Pool mit einem Thread je physischem
   Kern. Über einen `Stop`-Griff lässt sich eine laufende Rechnung beenden und ihr Stand abfragen; Zeit- und
   Größengrenzen fangen ausufernde Modelle ab.
+- **Offene Stufen:** Wer seine Lastschritte selbst führt, setzt auf `fem_contact::kernel` auf: Aufbau, feste
+  Plätze und Kontaktrunden, in die das eigene Programm Kräfte einspeist und deren Ende es selbst bestimmen kann.
 
 ## Was sie voraussetzt und wo ihre Grenzen liegen
 

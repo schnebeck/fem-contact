@@ -202,6 +202,23 @@ Jede Ablehnung ist ein `Error` mit einem festen Namen `name()`:
 | `Contact` | der Kontaktzustand hat sich in 40 Runden nicht eingestellt |
 | `Stopped`, `Duration` | der Aufrufer hat die Rechnung beendet, oder die Zeit ist abgelaufen |
 
+## Lastschritte selbst führen
+
+`analyse` genügt, solange jeder Schritt aus Lasten an Freiheitsgraden besteht. Ein Programm mit eigenen
+Lastschritten (eine zweite Lösung, die den Kontaktzustand der ersten übernimmt, eigene Matrizen zwischen
+Referenzpunkten, Kräfte, die von der Lösung abhängen) arbeitet direkt mit den Stufen aus `fem_contact::kernel`; die
+Doku des Moduls zählt sie der Reihe nach auf. Zwei Haken lassen dem Programm die Kontrolle über die Runden:
+
+- `Contact::settle_with` nimmt einen `Rounds`-Wert entgegen. Dessen `forces` fügt vor jeder Runde eigene Kräfte
+  hinzu, `judge` bekommt das Ergebnis der Runde zu sehen (Wechsel, offene Paare, Spannungen) und entscheidet, ob
+  der Schritt weiterläuft. `Settled::early` zeigt an, dass das Programm den Schritt beendet hat, bevor sich die
+  Paare eingestellt hatten.
+- `Pair::with_group` gibt einem Paar die Nummer seiner Kontaktfläche, damit sich Ergebnisse je Fläche aufsummieren
+  lassen.
+
+`kernel::set_threads` legt die Größe des Thread-Pools vor seinem ersten Einsatz fest und ersetzt dann
+`FEM_CONTACT_THREADS`.
+
 ## Hinweise
 
 - Ein neues Modell prüft man am besten zuerst mit `Friction::Sticking`. Das stellt sich in wenigen Runden ein und

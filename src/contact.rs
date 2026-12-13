@@ -14,9 +14,10 @@
 //! model with the springs of the closed pairs and then closes every pair
 //! that overlaps, opens every pair that is apart and renews the friction
 //! state; the state has settled when a round changes no pair and the shear
-//! stresses agree with the friction law. A pair at the edge of the closed
-//! area can change with every round, because its pressure is next to zero
-//! in both states; such a pair stays open.
+//! stresses agree with the friction law, or when a caller that takes part
+//! in the rounds ends the step (see `rounds`). A pair at the edge of the
+//! closed area can change with every round, because its pressure is next to
+//! zero in both states; such a pair stays open.
 
 use crate::contact_blend::side_terms;
 pub use crate::contact_blend::Blend;
@@ -24,6 +25,7 @@ use crate::error::Error;
 use crate::friction::Slide;
 use crate::friction_law::TOLERANCE;
 use crate::model::Limits;
+use crate::rounds::{Plain, Round, Rounds, Verdict};
 use crate::staged::{Base, Entry, Run};
 use crate::watch::Watch;
 
@@ -36,7 +38,7 @@ pub const ROUNDS: usize = 40;
 /// A pair that has changed its state more often than this stays open.
 const FLIPS: u8 = 3;
 /// A pair keeps its state while its gap is below this share of the largest gap.
-pub(crate) const HOLD: f64 = 1e-9;
+pub const HOLD: f64 = 1e-9;
 
 /// The displacement of the upper side relative to the lower one along an
 /// axis of the pair frame, as a sum of unknowns times factors.
@@ -79,7 +81,7 @@ pub fn places(base: &Base, pairs: &[Pair]) -> Result<Vec<Entry>, Error> {
 
 /// Entries of the springs of the closed pairs and the forces of their
 /// friction laws, added to `forces`.
-pub(crate) fn springs(
+pub fn springs(
     base: &Base,
     pairs: &[Pair],
     closed: &[bool],
@@ -110,6 +112,8 @@ pub struct Settled {
     pub stresses: Vec<[f64; 3]>,
     /// Pairs that slide.
     pub slips: Vec<bool>,
+    /// The caller ended the step before the pairs settled.
+    pub early: bool,
 }
 
 /// State of the pairs that one load step hands to the next.
@@ -162,6 +166,18 @@ impl Contact<'_> {
         fixed: &[Entry],
         forces: &[f64],
     ) -> Result<Settled, Error> {
+        self.settle_with(state, fixed, forces, &mut Plain)
+    }
+
+    /// Solves like `settle`, with `rounds` taking part in every round: it
+    /// adds its forces before a round and judges the round after it.
+    pub fn settle_with(
+        &self,
+        state: &mut State,
+        fixed: &[Entry],
+        forces: &[f64],
+        rounds: &mut dyn Rounds,
+    ) -> Result<Settled, Error> {
         let (base, pairs) = (self.base, self.pairs);
         let State {
             closed,
@@ -173,6 +189,7 @@ impl Contact<'_> {
             self.watch.check()?;
             let mut added = fixed.to_vec();
             let mut shifted = forces.to_vec();
+            rounds.forces(base, &mut shifted)?;
             added.extend(springs(base, pairs, closed, slide, &mut shifted)?);
             let run = base.run(&added, &shifted, self.limits)?;
             factor_seconds += run.factor_seconds;
@@ -208,7 +225,20 @@ impl Contact<'_> {
                 format!("round {round}: {changed} pairs changed, shear apart {apart:.3e}")
             });
             self.watch.round(round, changed);
-            if next == *closed && apart <= TOLERANCE {
+            let settled = next == *closed && apart <= TOLERANCE;
+            let view = Round {
+                number: round,
+                run: &run,
+                pairs,
+                closed,
+                next: &next,
+                stresses: &stresses,
+                slips: &slips,
+                changed,
+                apart,
+                settled,
+            };
+            if rounds.judge(&view)? == Verdict::End {
                 return Ok(Settled {
                     run,
                     rounds: round,
@@ -216,6 +246,7 @@ impl Contact<'_> {
                     undecided: flips.iter().filter(|count| **count > FLIPS).count(),
                     stresses,
                     slips,
+                    early: !settled,
                 });
             }
             for index in 0..pairs.len() {

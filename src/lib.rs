@@ -18,6 +18,8 @@
 //!
 //! [`solve`] handles a model without contact and beams in one
 //! factorisation; [`analyse`] runs the load steps of a model with them.
+//! [`kernel`] opens the stages of a calculation to callers that run their
+//! load steps themselves.
 //!
 //! ```
 //! use fem_contact::{quadratic, solve, Elastic, Limits, Model};
@@ -63,6 +65,7 @@ mod forces;
 pub mod friction;
 mod friction_law;
 mod friction_trace;
+pub mod kernel;
 mod mesh;
 mod model;
 mod numbering;
@@ -72,6 +75,7 @@ mod pool;
 mod reactions;
 mod result;
 mod round;
+mod rounds;
 mod solve;
 mod spread;
 mod staged;

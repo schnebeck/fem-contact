@@ -66,8 +66,10 @@ fn places(base: &Base, beam: &Beam, frame: &Frame) -> Result<Vec<Vec<(usize, f64
 }
 
 /// Lower triangle of T^T K T for a beam matrix K whose twelve places are
-/// sums of unknowns, place p being sum T_pu x_u over its terms.
-fn transformed(matrix: &Matrix, terms: &[Vec<(usize, f64)>]) -> Vec<Entry> {
+/// sums of unknowns, place p being sum T_pu x_u over its terms. A caller
+/// with a matrix of its own between two reference points, such as a chain
+/// of beams and springs condensed to its ends, gets its entries here.
+pub fn transformed(matrix: &Matrix, terms: &[Vec<(usize, f64)>]) -> Vec<Entry> {
     let mut unknowns: Vec<usize> = terms.iter().flatten().map(|term| term.0).collect();
     unknowns.sort_unstable();
     unknowns.dedup();

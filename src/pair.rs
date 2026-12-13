@@ -26,6 +26,9 @@ pub struct Pair {
     /// Coefficient of friction; zero for a frictionless pair.
     pub friction: f64,
     pub blend: Option<Blend>,
+    /// Number of the contact face the pair belongs to, for the caller's
+    /// sums over a face; the calculation carries it along unread.
+    pub group: usize,
 }
 
 impl Pair {
@@ -45,12 +48,19 @@ impl Pair {
             stiffness,
             friction: 0.0,
             blend: None,
+            group: 0,
         })
     }
 
     /// The pair with the coefficient of friction `friction`.
     pub fn with_friction(mut self, friction: f64) -> Pair {
         self.friction = friction;
+        self
+    }
+
+    /// The pair as part of the contact face `group`.
+    pub fn with_group(mut self, group: usize) -> Pair {
+        self.group = group;
         self
     }
 
