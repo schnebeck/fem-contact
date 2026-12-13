@@ -207,6 +207,33 @@ them in order. Two hooks keep such a program in charge of the rounds:
 
 `kernel::set_threads` sets the size of the thread pool before its first use, in place of `FEM_CONTACT_THREADS`.
 
+## CalculiX decks
+
+The module `fem_contact::ccx` reads the CalculiX subset of `fem-solve` (the README lists it) and writes the
+result files; the program is a thin layer over it.
+
+```rust
+use fem_contact::ccx::{dat, frd, read, run, vtu, ReadOptions};
+
+let text = std::fs::read_to_string("job.inp")?;
+let deck = read(&text, &ReadOptions::default())?;      // DeckError names the line
+for note in &deck.notes {
+    println!("note: {note}");                          // keywords read without effect
+}
+let outcomes = run(&deck, &fem_contact::Limits::default())?;
+std::fs::write("job.frd", frd(&deck, &outcomes))?;
+std::fs::write("job.dat", dat(&deck, &outcomes))?;
+std::fs::write("job.vtu", vtu(&deck, &outcomes))?;
+```
+
+A `Deck` holds the nodes with their numbers from the deck, the C3D10 elements, one material per element and the
+steps with their supports, loads and print requests. `run` gives one `Outcome` per step: the step time, the
+displacements and the node forces of every node, in the order of `deck.nodes`. A deck can also be read only to
+build a `Model` of its own, for example to add contact pairs between parts the deck defines.
+
+`ReadOptions::linear_as_quadratic` turns C3D4 elements into C3D10 with mid-side nodes on the straight edges; the
+new nodes are numbered on from the largest node number of the deck.
+
 ## Tips
 
 - Check a new model with `Friction::Sticking` first; it settles in few rounds and shows whether supports and loads

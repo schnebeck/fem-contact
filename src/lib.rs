@@ -57,6 +57,7 @@ mod areas;
 mod assemble;
 pub mod beam;
 mod beam_entries;
+pub mod ccx;
 mod contact;
 mod contact_blend;
 pub mod element;

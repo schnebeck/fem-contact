@@ -67,8 +67,75 @@ Bibliothek enthält den allgemeinen Teil dieses Kerns; was nur für Schraubenver
   rechnet die Bibliothek mit haftenden Paaren erneut und weist das aus, oder sie meldet auf Wunsch einen Fehler.
 - **Balken biegen sich in beiden Ebenen gleich.** Der Querschnitt hat eine Biegesteifigkeit, wie Rundstäbe und
   Schrauben.
-- **Kein Vernetzer, keine Dateiformate.** Das Netz bringt der Aufrufer mit; die Ergebnisse sind gewöhnliche
-  Rust-Werte.
+- **Kein Vernetzer.** Das Netz bringt der Aufrufer mit, etwa aus tet-mesher oder als CalculiX-Deck für
+  `fem-solve`; die Bibliothek selbst nimmt und liefert gewöhnliche Rust-Werte.
+
+## Ausprobieren, ohne Code zu schreiben
+
+Wer erst sehen will, was die Bibliothek rechnet, braucht keine Zeile Rust. Das Programm `fem-solve` liest ein
+Eingabedeck im Format von CalculiX, rechnet es mit `fem-contact` und schreibt dieselben Ergebnisdateien, die
+CalculiX schreiben würde. Das Modell darf also aus jedem Präprozessor stammen, der CalculiX-Decks ausgibt; die
+Ergebnisse öffnet CalculiX GraphiX (cgx), ParaView liest die VTU-Datei oder, über ccx2paraview, die .frd-Datei.
+
+```bash
+cargo install --git https://github.com/schnebeck/fem-contact --bin fem-solve
+fem-solve examples/cantilever.inp --vtu
+```
+
+Im geklonten Repository genügt `cargo run --release --bin fem-solve -- examples/cantilever.inp --vtu`. Neben dem
+Deck liegen danach:
+
+- `cantilever.frd` mit Knoten, Elementen und den Verschiebungen jedes Schritts im ASCII-Format von CalculiX,
+  anzusehen mit `cgx -v cantilever.frd`,
+- `cantilever.dat` mit den Tabellen, die das Deck mit `*NODE PRINT` anfordert: Verschiebungen (U), Knotenkräfte
+  (RF) und deren Summen (TOTALS), gesetzt wie in der .dat-Datei von CalculiX,
+- `cantilever.vtu`, nur mit `--vtu`: Netz, Werkstoffnummern und je Schritt ein Verschiebungsfeld als VTK-XML-Datei.
+
+Zwei Decks liegen bei. [examples/cantilever.inp](examples/cantilever.inp) ist ein mit tet-mesher vernetzter
+Kragbalken, an einem Ende gehalten und in drei Schritten belastet: Querlast, eine neue Last mit `OP=NEW`, dann eine
+vorgegebene Verschiebung. [examples/layers.inp](examples/layers.inp) ist ein Block aus zwei Werkstoffen mit
+`GENERATE`-Mengen und einer Menge aus Mengen.
+
+**Vergleich mit CalculiX.** Beide Decks hat CalculiX 2.20 gerechnet. Der Test `tests/ccx.rs` legt jede Zahl jeder
+Tabelle aus dessen .dat-Dateien neben die Zahl von `fem-solve`. Bezogen auf den größten Wert der jeweiligen
+Tabelle weichen sie beim Kragbalken höchstens um 1,0·10⁻¹⁰ ab, beim Block um 2,3·10⁻¹⁵; beides liegt weit innerhalb
+der Rundung der sieben gedruckten Stellen. `scripts/compare-ccx.sh` holt CalculiX in einen Wegwerf-Container mit
+Debian, rechnet die Decks neu und wiederholt den Vergleich.
+
+**Was gelesen wird.** Der Leser versteht genau den Teil des CalculiX-Formats, den die Bibliothek ohne Annäherung
+rechnen kann. Bei jedem anderen Schlüsselwort bricht er mit dessen Namen und Zeile ab, denn stilles Übergehen könnte
+das Ergebnis verfälschen.
+
+| Schlüsselwort | Bedeutung |
+|---|---|
+| `*NODE` | Knotennummer und Koordinaten, wahlweise `NSET=` |
+| `*ELEMENT` | `TYPE=C3D10`, wahlweise `ELSET=`; `C3D4` nur mit `--c3d4-as-c3d10` (siehe unten) |
+| `*NSET`, `*ELSET` | Nummern und Namen anderer Mengen, `GENERATE`; `NALL` und `EALL` gibt es ohne Definition |
+| `*MATERIAL`, `*ELASTIC` | isotrop: eine Zeile mit Elastizitätsmodul und Querkontraktionszahl |
+| `*SOLID SECTION` | `ELSET=` und `MATERIAL=`; jedes Element braucht eine |
+| `*BOUNDARY` | `Knoten oder Menge, erster FG[, letzter FG[, Wert]]`, Freiheitsgrade 1 bis 3, `OP=MOD` oder `OP=NEW`; vor dem ersten Schritt gilt sie in allen Schritten |
+| `*CLOAD` | `Knoten oder Menge, FG, Wert` innerhalb eines Schritts, `OP=MOD` oder `OP=NEW` |
+| `*STEP`, `*STATIC`, `*END STEP` | beliebig viele lineare statische Schritte; Zeitinkremente ändern an einem linearen Schritt nichts |
+| `*NODE PRINT` | `NSET=`, `TOTALS=YES/ONLY`, Größen `U` und `RF`; die Anforderungen gelten weiter, bis ein Schritt eigene stellt |
+| `*HEADING`, `*DENSITY`, `*EXPANSION`, `*NODE FILE`, `*EL FILE`, `*EL PRINT`, Ausgabeanforderungen | gelesen, ohne Wirkung; das Programm meldet sie |
+
+Abgelehnt werden unter anderem Kontakt (`*CONTACT PAIR`, `*SURFACE INTERACTION`, `*SURFACE BEHAVIOR`, `*FRICTION`,
+`*SURFACE`, Gap-Elemente), `*EQUATION`, `*SPRING`, Kopplungen und Starrkörper, Flächen- und Temperaturlasten,
+`*AMPLITUDE`, `*TRANSFORM`, `*INCLUDE`, `NLGEOM`, nichtlineare Werkstoffe und alle Prozeduren außer `*STATIC`.
+
+**Grenzen des Programms.**
+
+- Kontakt rechnet nur die Bibliothek. Der Kontakt von CalculiX (Knoten auf Fläche, Fläche auf Fläche,
+  Gap-Elemente) beruht auf einem anderen Modell als die Knotenpaare von fem-contact. Ein Deck mit Kontakt wird
+  deshalb abgelehnt, statt mit einem fremden Modell gerechnet zu werden.
+- Die .frd-Datei enthält nur Verschiebungen, keine Spannungen und Dehnungen.
+- `--c3d4-as-c3d10` setzt jedem linearen Tetraeder Seitenmittenknoten auf die geraden Kanten. Gerechnet wird dann
+  mit quadratischen Elementen; das liegt meist näher an der genauen Lösung, ist aber nicht das, was CalculiX für
+  C3D4 ausgibt.
+- Jeder Schritt wird für sich aus dem unbelasteten Zustand gerechnet, mit den Lagern und Lasten, die in ihm gelten.
+  Bei linearen statischen Schritten macht CalculiX es ebenso.
+- RF ist wie bei CalculiX die Summe der Elementkräfte am Knoten: an einem gehaltenen Freiheitsgrad die Reaktion, an
+  einem freien die aufgebrachte Last.
 
 ## Verwendung
 
@@ -116,6 +183,9 @@ Ein Modell ohne Kontakt und Balken rechnet `solve()` mit einer einzigen Faktoris
   Konstanten
 - [examples/two_blocks.rs](examples/two_blocks.rs): `cargo run --release --example two_blocks` drückt und schert zwei
   Klötze und gibt Kontaktzustände und Kräfte jedes Schritts aus
+- [examples/cantilever.inp](examples/cantilever.inp), [examples/layers.inp](examples/layers.inp): CalculiX-Decks
+  für `fem-solve`
+- [scripts/compare-ccx.sh](scripts/compare-ccx.sh): wiederholt den Vergleich mit CalculiX in einem Container
 - [CHANGELOG.md](CHANGELOG.md)
 
 ## Entwicklung

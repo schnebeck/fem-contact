@@ -219,6 +219,33 @@ Doku des Moduls zählt sie der Reihe nach auf. Zwei Haken lassen dem Programm di
 `kernel::set_threads` legt die Größe des Thread-Pools vor seinem ersten Einsatz fest und ersetzt dann
 `FEM_CONTACT_THREADS`.
 
+## CalculiX-Decks
+
+Das Modul `fem_contact::ccx` liest den CalculiX-Ausschnitt, den auch `fem-solve` versteht (die README zählt ihn
+auf), und schreibt die Ergebnisdateien. Das Programm selbst ist nur eine dünne Hülle darum.
+
+```rust
+use fem_contact::ccx::{dat, frd, read, run, vtu, ReadOptions};
+
+let text = std::fs::read_to_string("job.inp")?;
+let deck = read(&text, &ReadOptions::default())?;      // DeckError names the line
+for note in &deck.notes {
+    println!("note: {note}");                          // keywords read without effect
+}
+let outcomes = run(&deck, &fem_contact::Limits::default())?;
+std::fs::write("job.frd", frd(&deck, &outcomes))?;
+std::fs::write("job.dat", dat(&deck, &outcomes))?;
+std::fs::write("job.vtu", vtu(&deck, &outcomes))?;
+```
+
+Ein `Deck` enthält die Knoten mit ihren Nummern aus dem Deck, die C3D10-Elemente, je Element einen Werkstoff und
+die Schritte mit Lagern, Lasten und Ausgabewünschen. `run` liefert je Schritt ein `Outcome` mit der Schrittzeit,
+den Verschiebungen und den Knotenkräften aller Knoten in der Reihenfolge von `deck.nodes`. Man kann ein Deck auch
+nur einlesen und daraus ein eigenes `Model` bauen, etwa um zwischen den Teilen des Decks Kontaktpaare zu setzen.
+
+`ReadOptions::linear_as_quadratic` macht aus C3D4-Elementen C3D10 mit Seitenmittenknoten auf den geraden Kanten;
+die zusätzlichen Knoten werden ab der größten Knotennummer des Decks weitergezählt.
+
 ## Hinweise
 
 - Ein neues Modell prüft man am besten zuerst mit `Friction::Sticking`. Das stellt sich in wenigen Runden ein und

@@ -1,5 +1,5 @@
 # fem-contact - REUSE.toml
-# Licensing of files that cannot carry a comment header (Markdown, lock file).
+# Licensing of files that cannot carry a comment header (Markdown, lock file, reference tables).
 #
 # Producer: Thorsten Schnebeck <thorsten.schnebeck@gmx.net>
 # Generator: Claude Opus 5.5
@@ -10,7 +10,7 @@
 version = 1
 
 [[annotations]]
-path = ["**/*.md", "Cargo.lock"]
+path = ["**/*.md", "Cargo.lock", "tests/data/*.dat"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "(C) 2026 Thorsten Schnebeck <thorsten.schnebeck@gmx.net>"
 SPDX-License-Identifier = "GPL-3.0-or-later"

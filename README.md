@@ -62,7 +62,73 @@ the generic core of that kernel; everything specific to bolted joints stayed beh
 - **Settling in rounds.** A load step takes at most 40 rounds. If the sliding state does not settle, the
   calculation runs again with sticking pairs and says so, unless you ask for an error instead.
 - **Beams bend alike in both planes.** The section has one bending stiffness, as round bars and bolts do.
-- **No mesher, no file formats.** Meshes come from the caller; results are plain Rust values.
+- **No mesher.** Meshes come from the caller, for example from tet-mesher, or as a CalculiX deck through
+  `fem-solve`; the library itself takes and returns plain Rust values.
+
+## Try it without writing code
+
+The program `fem-solve` takes a CalculiX input deck, solves it with this library and writes the result files
+CalculiX would write. A model can therefore come from any pre-processor that exports CalculiX decks, and the
+results open in CalculiX GraphiX (cgx) or, through ccx2paraview or the VTU file, in ParaView.
+
+```bash
+cargo install --git https://github.com/schnebeck/fem-contact --bin fem-solve
+fem-solve examples/cantilever.inp --vtu
+```
+
+From a clone, `cargo run --release --bin fem-solve -- examples/cantilever.inp --vtu` does the same. The run
+leaves three files beside the deck:
+
+- `cantilever.frd`: nodes, elements and the displacements of every step, in the ASCII layout of CalculiX
+  (`cgx -v cantilever.frd`).
+- `cantilever.dat`: the tables the deck asks for with `*NODE PRINT`, displacements (U), node forces (RF) and
+  their sums (TOTALS), laid out as in the .dat file of CalculiX.
+- `cantilever.vtu` (only with `--vtu`): mesh, material numbers and one displacement field per step as a VTK XML
+  file for ParaView and other VTK readers.
+
+Two decks come along: [examples/cantilever.inp](examples/cantilever.inp), a bar meshed with tet-mesher, held at
+one end and loaded in three steps (a transverse load, a new load with `OP=NEW`, a prescribed displacement), and
+[examples/layers.inp](examples/layers.inp), a block of two materials with `GENERATE` sets and a set made of sets.
+
+**Agreement with CalculiX.** CalculiX 2.20 solved both decks; `tests/ccx.rs` compares every number of every table
+of its .dat files with the numbers of `fem-solve`. The largest difference, relative to the largest value of its
+table, is 1.0e-10 for the cantilever and 2.3e-15 for the block, both far inside the rounding of the seven
+printed digits. `scripts/compare-ccx.sh` installs CalculiX in a throwaway Debian container, runs it on the decks and
+repeats the comparison.
+
+**What the reader understands.** The reader takes the subset of the CalculiX format that this library can
+compute exactly; everything else stops the run with the keyword and its line, because leaving it out could change
+the result.
+
+| Keyword | Read as |
+|---|---|
+| `*NODE` | node numbers and coordinates, optional `NSET=` |
+| `*ELEMENT` | `TYPE=C3D10`, optional `ELSET=`; `C3D4` only with `--c3d4-as-c3d10` (see below) |
+| `*NSET`, `*ELSET` | lists of numbers and of set names, `GENERATE`; `NALL` and `EALL` exist without definition |
+| `*MATERIAL`, `*ELASTIC` | isotropic: one line with modulus and Poisson ratio |
+| `*SOLID SECTION` | `ELSET=` and `MATERIAL=`; every element needs one |
+| `*BOUNDARY` | `node or set, first dof[, last dof[, value]]`, dofs 1 to 3, `OP=MOD` or `OP=NEW`; before the first step it holds in all steps |
+| `*CLOAD` | `node or set, dof, value` inside a step, `OP=MOD` or `OP=NEW` |
+| `*STEP`, `*STATIC`, `*END STEP` | any number of linear static steps; time increments change nothing in a linear step |
+| `*NODE PRINT` | `NSET=`, `TOTALS=YES/ONLY`, variables `U` and `RF`; the requests carry on into later steps until a step makes its own |
+| `*HEADING`, `*DENSITY`, `*EXPANSION`, `*NODE FILE`, `*EL FILE`, `*EL PRINT`, output requests | read without effect; the program prints a note |
+
+Refused, among others: contact (`*CONTACT PAIR`, `*SURFACE INTERACTION`, `*SURFACE BEHAVIOR`, `*FRICTION`,
+`*SURFACE`, gap elements), `*EQUATION`, `*SPRING`, couplings and rigid bodies, distributed and thermal loads,
+`*AMPLITUDE`, `*TRANSFORM`, `*INCLUDE`, `NLGEOM`, nonlinear materials and every other procedure than `*STATIC`.
+
+**Limits of the program.**
+
+- Contact stays in the library. CalculiX contact (node-to-surface, surface-to-surface, gap elements) works
+  differently from the node pairs of fem-contact, so a deck with contact is refused rather than computed with
+  another model.
+- The .frd file holds displacements only, no stresses or strains.
+- `--c3d4-as-c3d10` gives every linear tetrahedron mid-side nodes on its straight edges. The mesh then computes as
+  quadratic elements, which is often closer to the exact solution but not what CalculiX computes for C3D4.
+- Each step is solved on its own from the unloaded state with the supports and loads that hold in it. For linear
+  static steps this is what CalculiX does as well.
+- RF is the sum of the element forces at a node, as in CalculiX: the reaction at a held degree of freedom, the
+  applied load at a free one.
 
 ## Usage
 
@@ -109,6 +175,9 @@ for step in &analysis.steps {
 - [docs/algorithm.md](docs/algorithm.md): how the kernel works, stage by stage, with its constants
 - [examples/two_blocks.rs](examples/two_blocks.rs): `cargo run --release --example two_blocks` presses and shears
   two blocks and prints the contact states and forces of every step
+- [examples/cantilever.inp](examples/cantilever.inp), [examples/layers.inp](examples/layers.inp): CalculiX decks
+  for `fem-solve`
+- [scripts/compare-ccx.sh](scripts/compare-ccx.sh): repeats the comparison with CalculiX in a container
 - [CHANGELOG.md](CHANGELOG.md)
 
 ## Development

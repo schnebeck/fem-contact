@@ -3,6 +3,19 @@
 All notable changes of `fem-contact`, newest first. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0
+
+- **CalculiX decks:** the module `ccx` reads a subset of the CalculiX input format (`*NODE`, `*ELEMENT` C3D10,
+  `*NSET`/`*ELSET` with `GENERATE`, `*MATERIAL`/`*ELASTIC`, `*SOLID SECTION`, `*BOUNDARY`, `*CLOAD`, linear
+  static steps, `*NODE PRINT`) and refuses every other keyword with its line. C3D4 elements are refused or, on
+  request, turned into C3D10.
+- **Result files:** `frd`, `dat` and `vtu` write displacements per step in the .frd layout of CalculiX, the
+  `*NODE PRINT` tables of displacements and node forces in the .dat layout, and mesh and displacements as a VTK
+  XML file.
+- **Program `fem-solve`:** solves a deck from the command line and writes `.frd`, `.dat` and, with `--vtu`, `.vtu`.
+- **Comparison with CalculiX:** two example decks and the tables CalculiX 2.20 wrote for them; the test agrees to
+  1e-10 relative, and `scripts/compare-ccx.sh` repeats the comparison in a container.
+
 ## 0.2.0
 
 - **Stages for own load steps:** the module `kernel` opens the stages of a calculation (`Base`, `places`,
