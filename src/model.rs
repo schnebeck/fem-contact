@@ -10,6 +10,7 @@
 use crate::beam::Beam;
 use crate::contact::Pair;
 use crate::element::Elastic;
+use crate::factors::Ordering;
 
 /// One degree of freedom of the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,6 +47,8 @@ pub struct Limits {
     pub residual: f64,
     /// Longest time of a calculation in seconds.
     pub seconds: f64,
+    /// Order in which the factorisation eliminates the unknowns.
+    pub ordering: Ordering,
 }
 
 impl Default for Limits {
@@ -55,6 +58,7 @@ impl Default for Limits {
             entries: 150_000_000,
             residual: 1e-6,
             seconds: 1800.0,
+            ordering: Ordering::default(),
         }
     }
 }

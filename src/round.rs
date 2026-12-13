@@ -13,18 +13,17 @@
 
 use std::time::Instant;
 
-use faer::linalg::solvers::Solve;
-use faer::sparse::linalg::solvers::Llt;
 use faer::Mat;
 
 use crate::error::Error;
+use crate::factors::Factors;
 use crate::model::Limits;
 use crate::numbering::NONE;
 use crate::staged::{Base, Entry, Run};
 
-fn substitute(factors: &Llt<usize, f64>, right: &[f64]) -> Vec<f64> {
+fn substitute(factors: &Factors, right: &[f64]) -> Vec<f64> {
     let mut solved = Mat::<f64>::from_fn(right.len(), 1, |row, _| right[row]);
-    factors.solve_in_place(&mut solved);
+    factors.solve_in_place(solved.as_mut());
     (0..right.len()).map(|row| solved[(row, 0)]).collect()
 }
 

@@ -13,19 +13,20 @@
 //! factorisation are therefore worked out once; a round fills the values
 //! and runs the numeric factorisation only.
 
-use faer::sparse::linalg::solvers::{Llt, SymbolicLlt};
-use faer::sparse::{SparseColMatRef, SymbolicSparseColMat};
-use faer::Side;
+use std::sync::Arc;
 
 use crate::error::Error;
+use crate::factors::{self, Factors, Ordering};
 use crate::staged::Entry;
+use faer::sparse::linalg::cholesky::SymbolicCholesky;
+use faer::sparse::{SparseColMatRef, SymbolicSparseColMat};
 
 /// Lower triangle in compressed columns with the values of the elements.
 #[derive(Debug, Clone)]
 pub struct Pattern {
     shape: SymbolicSparseColMat<usize>,
     values: Vec<f64>,
-    factors: SymbolicLlt<usize>,
+    factors: Arc<SymbolicCholesky<usize>>,
 }
 
 fn place_of(entry: &Entry) -> (u32, u32) {
@@ -35,7 +36,12 @@ fn place_of(entry: &Entry) -> (u32, u32) {
 impl Pattern {
     /// `base` holds the entries of the elements, sorted by column and row
     /// without repeats; `places` names further places in any order.
-    pub fn new(unknowns: usize, base: &[Entry], places: &[Entry]) -> Result<Pattern, Error> {
+    pub fn new(
+        unknowns: usize,
+        base: &[Entry],
+        places: &[Entry],
+        ordering: Ordering,
+    ) -> Result<Pattern, Error> {
         let ascending = base
             .windows(2)
             .all(|pair| place_of(&pair[0]) < place_of(&pair[1]));
@@ -81,8 +87,8 @@ impl Pattern {
         }
         let entries = rows.len();
         let shape = SymbolicSparseColMat::new_checked(unknowns, unknowns, columns, None, rows);
-        let factors = SymbolicLlt::try_new(shape.as_ref(), Side::Lower)
-            .map_err(|_| Error::SystemLimit { unknowns, entries })?;
+        let factors = factors::symbolic(shape.as_ref(), ordering)
+            .ok_or(Error::SystemLimit { unknowns, entries })?;
         Ok(Pattern {
             shape,
             values,
@@ -115,9 +121,8 @@ impl Pattern {
     }
 
     /// Numeric factorisation of the values at the places of the pattern.
-    pub fn factorise(&self, values: &[f64]) -> Result<Llt<usize, f64>, Error> {
+    pub fn factorise(&self, values: &[f64]) -> Result<Factors, Error> {
         let matrix = SparseColMatRef::new(self.shape.as_ref(), values);
-        Llt::try_new_with_symbolic(self.factors.clone(), matrix, Side::Lower)
-            .map_err(|_| Error::NotHeld)
+        Factors::new(&self.factors, matrix)
     }
 }

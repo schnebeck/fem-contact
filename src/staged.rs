@@ -15,12 +15,11 @@
 
 use std::time::Instant;
 
-use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::{SparseColMat, Triplet};
-use faer::Side;
 
 use crate::assemble::assemble;
 use crate::error::Error;
+use crate::factors::{self, Factors, Ordering};
 use crate::model::{Dof, Limits, Model};
 use crate::numbering::{number, Numbering, NONE};
 use crate::pattern::Pattern;
@@ -39,6 +38,8 @@ pub struct Base {
     /// Places of all entries a round can add, with the symbolic
     /// factorisation; without it every round works its matrix out anew.
     pub pattern: Option<Pattern>,
+    /// Order in which the factorisation eliminates the unknowns.
+    pub ordering: Ordering,
 }
 
 /// One solution of the base with added entries.
@@ -67,6 +68,7 @@ impl Base {
             entries: system.entries,
             forces: system.forces,
             pattern: None,
+            ordering: limits.ordering,
         })
     }
 
@@ -75,7 +77,12 @@ impl Base {
     /// and the symbolic factorisation.
     pub fn prepare(&mut self, places: &[Entry]) -> Result<(), Error> {
         let started = Instant::now();
-        let pattern = Pattern::new(self.numbering.unknowns, &self.entries, places)?;
+        let pattern = Pattern::new(
+            self.numbering.unknowns,
+            &self.entries,
+            places,
+            self.ordering,
+        )?;
         crate::trace::line(|| {
             let seconds = crate::trace::since(started);
             format!("pattern of {} entries in {seconds:.3} s", pattern.entries())
@@ -86,7 +93,7 @@ impl Base {
 
     /// Factorises the base with the added entries from the list of all
     /// entries, for a base without fixed places.
-    pub fn factorise_listed(&self, added: &[Entry]) -> Result<Llt<usize, f64>, Error> {
+    pub fn factorise_listed(&self, added: &[Entry]) -> Result<Factors, Error> {
         let unknowns = self.numbering.unknowns;
         let all = self.entries.iter().chain(added.iter());
         let triplets: Vec<Triplet<usize, usize, f64>> = all
@@ -96,7 +103,7 @@ impl Base {
             SparseColMat::<usize, f64>::try_new_from_triplets(unknowns, unknowns, &triplets);
         let matrix = matrix.map_err(|_| Error::Model)?;
         drop(triplets);
-        matrix.sp_cholesky(Side::Lower).map_err(|_| Error::NotHeld)
+        factors::factorise(matrix.as_ref(), self.ordering)
     }
 
     /// The degree of freedom as a sum of unknowns times factors. Held

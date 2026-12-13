@@ -59,6 +59,21 @@ therefore gets its places at the start, with the value zero. The ordering and th
 of this pattern (from `faer`) are worked out once; a round fills in the values of the springs and beams it needs
 and runs the numeric factorisation only.
 
+The ordering decides how much fill the factorisation creates. Systems from 20 000 unknowns on get a multilevel
+nested dissection (`nd`); smaller ones the approximate minimum degree of `faer`:
+
+1. Unknowns with the same closed neighbourhood, such as the three displacements of a node, become one weighted
+   vertex.
+2. A vertex separator splits the graph into two parts without a common entry. The parts are ordered first, in
+   parallel, the separator last; the parts are split again down to 32 vertices.
+3. Each split coarsens the part by heavy-edge matching from a fixed seed down to about 120 vertices, grows a first
+   cut breadth first from eight starts, and refines the cut on every finer level with Fiduccia-Mattheyses passes.
+4. The smallest vertex cover of the cut edges (Koenig's theorem, from a largest matching) becomes the separator;
+   greedy moves then make it lighter where that keeps the sides balanced.
+
+The result is the same in every run. On the meshes of a bolted flange the fill comes within a few percent of
+METIS; see the CHANGELOG for measured times.
+
 ## 6. Contact pairs (`pair`, `contact`, `contact_blend`, `areas`)
 
 A pair has a frame of three rows: first tangent, normal, second tangent. The first tangent is the global x axis

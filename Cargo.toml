@@ -9,7 +9,7 @@
 
 [package]
 name = "fem-contact"
-version = "0.3.0"
+version = "0.5.0"
 edition = "2021"
 description = "Linear elastic finite elements with node-to-node penalty contact and Coulomb friction"
 license = "GPL-3.0-or-later"

@@ -16,7 +16,7 @@ mod common;
 use common::{hold_bottom, stack, Stack};
 use fem_contact::element::FACES;
 use fem_contact::{
-    analyse, node_areas, solve, ContactState, Limits, Options, Step, DEFAULT_STIFFNESS,
+    analyse, node_areas, solve, ContactState, Limits, Options, Ordering, Step, DEFAULT_STIFFNESS,
 };
 
 const SIZE: [f64; 3] = [10.0, 5.0, 10.0];
@@ -173,4 +173,33 @@ fn a_pair_on_a_moved_support_and_a_linear_solve_with_pairs_are_refused() {
     assert_eq!(refused.name(), "model");
     let refused = solve(&frictionless().model, &Limits::default()).expect_err("refusal");
     assert_eq!(refused.name(), "model");
+}
+
+#[test]
+fn both_orderings_give_the_same_displacements() {
+    let mut stack = stack(SIZE, [6, 3, 6], DEFAULT_STIFFNESS, 0.3);
+    hold_bottom(&mut stack);
+    let mut step = pressed(&stack, -2000.0);
+    for node in &stack.top {
+        step.push(&[*node], 0, 0.5);
+    }
+    let moves = |ordering: Ordering| {
+        let mut options = Options::default();
+        options.limits.ordering = ordering;
+        let analysis = analyse(&stack.model, std::slice::from_ref(&step), &options);
+        analysis.expect("analysis").steps[0].moves.clone()
+    };
+    let dissection = moves(Ordering::Dissection);
+    let amd = moves(Ordering::Amd);
+    let largest = amd
+        .iter()
+        .flatten()
+        .fold(0.0f64, |most, value| most.max(value.abs()));
+    assert!(largest > 0.0);
+    for (first, second) in dissection.iter().flatten().zip(amd.iter().flatten()) {
+        assert!(
+            (first - second).abs() <= 1e-9 * largest,
+            "{first} against {second}"
+        );
+    }
 }

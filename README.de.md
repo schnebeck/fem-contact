@@ -39,7 +39,9 @@ Bibliothek enthält den allgemeinen Teil dieses Kerns; was nur für Schraubenver
   und Schnittkräfte eines freigeschnittenen Teils.
 - **Schnelle Runden:** Die Elementmatrix wird einmal aufgebaut. Weil die Plätze aller Kontaktfedern und Balken
   vorab feststehen, werden Ordnung und symbolischer Teil der dünnbesetzten Cholesky-Zerlegung (aus `faer`) nur
-  einmal berechnet; jede Kontaktrunde ist danach eine reine numerische Faktorisierung.
+  einmal berechnet; jede Kontaktrunde ist danach eine reine numerische Faktorisierung. Große Systeme ordnet
+  eine eigene mehrstufige Nested Dissection; bei einer Million Unbekannten sinkt der Aufwand einer Zerlegung auf
+  ein Fünftel.
 - **Parallel und steuerbar:** Aufbau und Zerlegung laufen auf einem Thread-Pool mit einem Thread je physischem
   Kern. Über einen `Stop`-Griff lässt sich eine laufende Rechnung beenden und ihr Stand abfragen; Zeit- und
   Größengrenzen fangen ausufernde Modelle ab.

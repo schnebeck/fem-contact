@@ -36,7 +36,8 @@ the generic core of that kernel; everything specific to bolted joints stayed beh
   section forces of a free body.
 - **Fast rounds:** the element matrix is assembled once. The places of all contact springs and beams are known up
   front, so the ordering and the symbolic part of the sparse Cholesky factorisation (from `faer`) are worked out
-  once, and each contact round runs only a numeric factorisation.
+  once, and each contact round runs only a numeric factorisation. Large systems are ordered by a multilevel
+  nested dissection of their own, which cuts the work of a factorisation to a fifth on a million unknowns.
 - **Parallel and controllable:** assembly and factorisation run on a thread pool sized to the physical cores. A
   `Stop` handle ends a running calculation and reports the stage and round it has reached; a time limit and size
   limits guard against runaway models.

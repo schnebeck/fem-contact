@@ -9,12 +9,12 @@
 
 use std::time::Instant;
 
-use faer::linalg::solvers::Solve;
 use faer::sparse::{SparseColMat, Triplet};
-use faer::{Mat, Side};
+use faer::Mat;
 
 use crate::assemble::{assemble, element_stiffness};
 use crate::error::Error;
+use crate::factors::factorise;
 use crate::model::{Limits, Model, Solution, Stats};
 use crate::numbering::{number, Numbering, NONE};
 
@@ -96,14 +96,12 @@ fn solve_on_pool(model: &Model, limits: &Limits) -> Result<Solution, Error> {
     let assemble_seconds = started.elapsed().as_secs_f64();
 
     let factoring = Instant::now();
-    let factors = matrix
-        .sp_cholesky(Side::Lower)
-        .map_err(|_| Error::NotHeld)?;
+    let factors = factorise(matrix.as_ref(), limits.ordering)?;
     let factor_seconds = factoring.elapsed().as_secs_f64();
 
     let solving = Instant::now();
     let mut unknown_values = Mat::<f64>::from_fn(unknowns, 1, |row, _| system.forces[row]);
-    factors.solve_in_place(&mut unknown_values);
+    factors.solve_in_place(unknown_values.as_mut());
     for slot in 0..numbering.equations.len() {
         if numbering.equations[slot] != NONE {
             numbering.values[slot] = unknown_values[(numbering.equations[slot], 0)];
