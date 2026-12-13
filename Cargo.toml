@@ -1,0 +1,32 @@
+# fem-contact - Cargo.toml
+# Package manifest of the finite element library with node-to-node contact.
+#
+# Producer: Thorsten Schnebeck <thorsten.schnebeck@gmx.net>
+# Generator: Claude Opus 5.5
+#
+# SPDX-FileCopyrightText: (C) 2026 Thorsten Schnebeck <thorsten.schnebeck@gmx.net>
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[package]
+name = "fem-contact"
+version = "0.1.0"
+edition = "2021"
+description = "Linear elastic finite elements with node-to-node penalty contact and Coulomb friction"
+license = "GPL-3.0-or-later"
+authors = ["Thorsten Schnebeck <thorsten.schnebeck@gmx.net>"]
+repository = "https://github.com/schnebeck/fem-contact"
+readme = "README.md"
+keywords = ["fem", "contact", "friction", "elasticity", "solver"]
+categories = ["science", "mathematics", "simulation"]
+
+[dependencies]
+rayon = "1"
+num_cpus = "1"
+faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg", "rayon"] }
+
+# The sparse factorisation is too slow unoptimised for the solver tests.
+[profile.test]
+opt-level = 2
+
+[profile.dev]
+opt-level = 2

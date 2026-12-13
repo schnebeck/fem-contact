@@ -1,0 +1,129 @@
+# fem-contact
+
+**English** · [Deutsch](README.de.md)
+
+> **fem-contact** – static finite elements with frictional contact, beams and preload, in pure Rust
+
+`fem-contact` computes how elastic parts deform when they press on each other, rub, slide and lift off. You
+describe the parts as a mesh of quadratic tetrahedra, connect them with contact pairs, couplings and beams, and run
+one or more load steps. The library settles which pairs touch, which stick and which slide, and hands back
+displacements, reactions, contact pressures and the forces in every beam.
+
+It was developed as the finite element kernel of the bolted-joint program MCalc, where it computes clamped plate
+stacks with preloaded bolts, partial lift-off of the interfaces and slip under transverse loads. This crate holds
+the generic core of that kernel; everything specific to bolted joints stayed behind.
+
+## What it does
+
+- **Quadratic solids:** ten-node tetrahedra with four-point integration, one isotropic linear elastic material per
+  element. `quadratic()` turns a mesh of linear tetrahedra (for example from
+  [tet-mesher](https://github.com/schnebeck/tet-mesher)) into ten-node elements.
+- **Contact pairs:** a pair joins two coincident nodes of two bodies, with its own normal, area, penalty stiffness
+  and coefficient of friction. A side may also be a point on a six-node face, for meshes that do not match there.
+  `node_areas()` works out the area every node of a face stands for.
+- **Coulomb friction:** a closed pair sticks until its shear reaches mu times its pressure and slides beyond. A pair
+  that turns back while sliding sticks again from its turning point, and the slip of one load step is the starting
+  point of the next.
+- **Load steps:** each step carries its own loads; the contact state and the slip pass from step to step, so
+  loading, unloading and reversing follow the friction history.
+- **Beams with preload:** Timoshenko beams between the reference points of two couplings, in any direction. A beam
+  with a preload is tightened in a step of its own before the load steps and keeps that preload afterwards, the
+  way a bolt does.
+- **Couplings and supports:** rigid couplings, distributing couplings (the kind other programs call RBE3), fixed
+  or prescribed displacements, and supports in a local frame per node for oblique or radial restraints.
+- **Results you can check:** displacements, motions of reference points, reactions at every support, pressure,
+  shear, gap and state (open, stick, slip) of every pair, end forces of every beam, node forces of every element and
+  section forces of a free body.
+- **Fast rounds:** the element matrix is assembled once. The places of all contact springs and beams are known up
+  front, so the ordering and the symbolic part of the sparse Cholesky factorisation (from `faer`) are worked out
+  once, and each contact round runs only a numeric factorisation.
+- **Parallel and controllable:** assembly and factorisation run on a thread pool sized to the physical cores. A
+  `Stop` handle ends a running calculation and reports the stage and round it has reached; a time limit and size
+  limits guard against runaway models.
+
+## Scope and limits
+
+`fem-contact` covers a well-defined part of structural mechanics, and it covers it carefully:
+
+- **Linear elasticity, small displacements.** Materials are isotropic and linear; geometry does not update with
+  the deformation. Plasticity, large rotations, dynamics and temperature are outside its scope.
+- **Node-to-node contact.** Pairs are given by the caller and stay paired, which suits matching meshes and small
+  sliding. There is no contact search; parts that slide far relative to their mesh size need pairs that a new
+  model run sets up again.
+- **Penalty springs.** A closed pair overlaps by its pressure over its stiffness. The default stiffness of
+  2·10⁶ N/mm³ (for N and mm) keeps that below a micrometre at typical pressures in steel.
+- **Pressures per face, not per node.** On quadratic faces the pressure of single pairs alternates between corner
+  and mid-side nodes. Resultants such as clamp and friction force, and the pressure averaged over a face, are
+  accurate; read pressure fields as such averages.
+- **Sliding pairs keep a trace of stiffness.** A sliding pair keeps 10⁻⁷ of its stiffness in the tangent plane, so
+  that a body held only by friction stays held. Over long slips this adds a small force on top of Coulomb's limit.
+- **Settling in rounds.** A load step takes at most 40 rounds. If the sliding state does not settle, the
+  calculation runs again with sticking pairs and says so, unless you ask for an error instead.
+- **Beams bend alike in both planes.** The section has one bending stiffness, as round bars and bolts do.
+- **No mesher, no file formats.** Meshes come from the caller; results are plain Rust values.
+
+## Usage
+
+```toml
+[dependencies]
+fem-contact = { git = "https://github.com/schnebeck/fem-contact" }
+```
+
+A sketch of a contact model; [examples/two_blocks.rs](examples/two_blocks.rs) is the complete program:
+
+```rust
+use fem_contact::{analyse, node_areas, ContactState, Dof, Model, Options, Pair, Step, DEFAULT_STIFFNESS};
+
+// nodes and ten-node elements of two blocks, the lower top face meeting the upper bottom face
+let mut model = Model::uniform(nodes, elements, steel);
+let areas = node_areas(&model.nodes, &model.elements, &lower_face);
+for ((lower, upper), area) in lower_face.iter().zip(&upper_face).zip(&areas) {
+    let pair = Pair::new(*lower, *upper, [0.0, 1.0, 0.0], *area, DEFAULT_STIFFNESS)
+        .expect("a normal")
+        .with_friction(0.2);
+    model.pairs.push(pair);
+}
+model.fix(&bottom);
+let top = model.couple_spread([10.0, 20.0, 10.0], &top_face);
+let at = |component| Dof::Reference { coupling: top, component };
+
+let steps = [
+    Step::new().with(at(1), -10_000.0),
+    Step::new().with(at(1), -10_000.0).with(at(0), 1_000.0),
+];
+let analysis = analyse(&model, &steps, &Options::default())?;
+for step in &analysis.steps {
+    let sliding = step.pairs.iter().filter(|pair| pair.state == ContactState::Slip).count();
+    println!("{sliding} pairs slide, {} rounds", step.rounds);
+}
+```
+
+`solve()` handles a model without contact and beams in a single factorisation.
+
+## Documentation and examples
+
+- [docs/howto.md](docs/howto.md): building a model, contact pairs, beams and preload, load steps, reading results,
+  errors
+- [docs/algorithm.md](docs/algorithm.md): how the kernel works, stage by stage, with its constants
+- [examples/two_blocks.rs](examples/two_blocks.rs): `cargo run --release --example two_blocks` presses and shears
+  two blocks and prints the contact states and forces of every step
+- [CHANGELOG.md](CHANGELOG.md)
+
+## Development
+
+```bash
+cargo test --release
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+`FEM_CONTACT_THREADS` sets the number of threads; `FEM_CONTACT_TRACE` makes the library report every stage and
+contact round with its timing on standard error.
+
+## License
+
+Copyright (C) 2026 Thorsten Schnebeck.
+
+`fem-contact` is free software under the GNU General Public License, version 3 or later
+(`GPL-3.0-or-later`). The full text is in [COPYING](COPYING) and [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt).
+There is no warranty, to the extent permitted by law.

@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes of `fem-contact`, newest first. The project follows
+[Semantic Versioning](https://semver.org/).
+
+## 0.1.0
+
+First release of the finite element kernel that was developed for the bolted-joint program MCalc, as a library of
+its own.
+
+- **Elements:** ten-node tetrahedra for isotropic linear elastic materials, several materials per model;
+  `quadratic()` adds mid-side nodes to a mesh of linear tetrahedra.
+- **Couplings and supports:** rigid and distributing couplings with six motions of their reference point; fixed and
+  prescribed displacements, also in a frame of their own per node.
+- **Contact:** node-to-node pairs with their own normal, area, penalty stiffness and coefficient of friction, a side
+  optionally blended from the nodes of a six-node face; `node_areas()` gives the areas of the nodes of a face set.
+- **Friction:** Coulomb's law with sticking and sliding, a secant linearisation of the sliding law, entry of
+  closing pairs without shear, sticking from the turning point of a pair that turns back, and slip carried from
+  one load step to the next. A sliding state that does not settle is computed again with sticking pairs, or
+  refused on request.
+- **Beams:** Timoshenko beams in any direction between two reference points; a preload step tightens beams with a
+  preload, and the load steps keep it.
+- **Solver:** element matrix assembled once on all threads, fixed places of all springs and beams with one ordering
+  and symbolic factorisation, a numeric sparse Cholesky factorisation (`faer`) per contact round, residual check
+  of every solution; `solve()` for linear models without contact in one factorisation.
+- **Results:** displacements, reference motions, reactions, pressure, shear, gap and state of every pair, beam end
+  forces, element node forces and section forces of free bodies.
+- **Control:** stop handle with progress, time and size limits, thread count from the physical cores or
+  `FEM_CONTACT_THREADS`, trace lines with `FEM_CONTACT_TRACE`.
+- **Example:** `two_blocks` presses and shears two blocks with a coefficient of friction of 0.2 in three load
+  steps.
