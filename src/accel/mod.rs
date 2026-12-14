@@ -240,8 +240,14 @@ pub fn parallel_products() -> bool {
     PARALLEL.load(Ordering::Relaxed)
 }
 
+/// The outcome of the search for a card once it has run: the name of
+/// the card or none; `None` while nobody has looked yet.
+pub fn known() -> Option<Option<String>> {
+    DEVICE.get().map(|found| found.as_ref().map(|device| device.name().to_string()))
+}
+
 /// Name of the card that the factorisation can use, whether it is
-/// switched on or not.
+/// switched on or not. The first call opens the libraries.
 pub fn found() -> Option<String> {
     opened().map(|device| device.name().to_string())
 }
