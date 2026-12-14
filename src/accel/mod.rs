@@ -107,6 +107,7 @@ pub const PANEL_VALUES: usize = 1 << 26;
 pub const PANEL_COLUMNS: usize = 2048;
 
 impl Device {
+    #[cfg_attr(not(feature = "accel"), allow(dead_code))]
     fn new(name: String, kernels: Box<dyn Kernels>) -> Device {
         let none = (std::ptr::null_mut(), 0);
         let buffers = Mutex::new(Buffers {
@@ -222,7 +223,6 @@ impl Device {
 
 static DEVICE: OnceLock<Option<Device>> = OnceLock::new();
 static CARD: AtomicU8 = AtomicU8::new(UNSET);
-static PARALLEL: AtomicU8 = AtomicU8::new(UNSET);
 static NARROW: AtomicU8 = AtomicU8::new(UNSET);
 
 const UNSET: u8 = 2;
@@ -242,18 +242,6 @@ fn switch(slot: &AtomicU8, name: &str, default: bool) -> bool {
 /// Lets the factorisation use a card or keeps it on the processor.
 pub fn set_card(enabled: bool) {
     CARD.store(u8::from(enabled), Ordering::Relaxed);
-}
-
-/// Spreads the matrix-vector products of the refined solves over all
-/// threads, or keeps them on one.
-pub fn set_parallel_products(enabled: bool) {
-    PARALLEL.store(u8::from(enabled), Ordering::Relaxed);
-}
-
-/// True when the refined solves spread their matrix-vector products;
-/// `FEM_CONTACT_PARALLEL_PRODUCTS` gives the first value.
-pub fn parallel_products() -> bool {
-    switch(&PARALLEL, "FEM_CONTACT_PARALLEL_PRODUCTS", false)
 }
 
 /// Lets the processor compute the large supernodes of large systems in

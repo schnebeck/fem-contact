@@ -50,8 +50,6 @@ pub struct Run {
     /// Motion of every reference point.
     pub references: Vec<[f64; 6]>,
     pub factor_seconds: f64,
-    /// What a solution short of full accuracy needs to be finished.
-    pub pending: Option<Box<crate::round::Pending>>,
 }
 
 impl Base {
