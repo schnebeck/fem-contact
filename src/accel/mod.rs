@@ -25,6 +25,7 @@ mod cuda_calls;
 mod hip;
 #[cfg(feature = "accel")]
 mod hip_calls;
+mod node;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -85,7 +86,8 @@ pub trait Kernels: Send + Sync {
 /// Device buffers that grow with the largest supernode.
 struct Buffers {
     block: (Ptr, usize),
-    panel: (Ptr, usize),
+    /// Two panels: the card fills one while the processor reads the other.
+    panels: [(Ptr, usize); 2],
 }
 
 // SAFETY: device addresses are plain numbers to the host; the mutex of the
@@ -111,7 +113,7 @@ impl Device {
         let none = (std::ptr::null_mut(), 0);
         let buffers = Mutex::new(Buffers {
             block: none,
-            panel: none,
+            panels: [none, none],
         });
         Device {
             name,
@@ -125,7 +127,7 @@ impl Device {
         &self.name
     }
 
-    fn reserve(&self, slot: &mut (Ptr, usize), bytes: usize) -> Option<Ptr> {
+    pub(super) fn reserve(&self, slot: &mut (Ptr, usize), bytes: usize) -> Option<Ptr> {
         if slot.1 < bytes {
             if !slot.0.is_null() {
                 self.kernels.free(slot.0);
@@ -135,88 +137,6 @@ impl Device {
             *slot = (at, bytes);
         }
         Some(slot.0)
-    }
-
-    /// Factorises the supernode `block` (`rows` x `cols`, column-major):
-    /// Cholesky of the top square, triangular solve of the rows below it.
-    /// Then hands the update `L21 * L21^T` to `update` in panels of whole
-    /// columns: first column, end column and the values from the first
-    /// column's row down, column-major. With `single` the card computes in
-    /// single precision. False when a call fails or a pivot is not
-    /// positive; `block` then keeps an undefined state.
-    pub fn supernode(
-        &self,
-        block: &mut [f64],
-        rows: usize,
-        cols: usize,
-        single: bool,
-        update: &mut dyn FnMut(usize, usize, &[f64]),
-    ) -> bool {
-        let mut buffers = self
-            .buffers
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let size = if single { 4 } else { 8 };
-        let bytes = block.len() * size;
-        let Some(a) = self.reserve(&mut buffers.block, bytes) else {
-            return false;
-        };
-        let k = &self.kernels;
-        let below = rows - cols;
-        let lower = unsafe { a.cast::<u8>().add(cols * size) }.cast::<c_void>();
-        let ok = if single {
-            let mut narrow: Vec<f32> = block.iter().map(|&value| value as f32).collect();
-            let fine = k.upload(a, narrow.as_ptr().cast(), bytes)
-                && k.potrf32(cols, a, rows)
-                && (below == 0 || k.trsm32(below, cols, a, rows, lower, rows))
-                && k.download(narrow.as_mut_ptr().cast(), a, bytes);
-            for (wide, &value) in block.iter_mut().zip(&narrow) {
-                *wide = value as f64;
-            }
-            fine
-        } else {
-            k.upload(a, block.as_ptr().cast(), bytes)
-                && k.potrf(cols, a, rows)
-                && (below == 0 || k.trsm(below, cols, a, rows, lower, rows))
-                && k.download(block.as_mut_ptr().cast(), a, bytes)
-        };
-        if !ok || below == 0 {
-            return ok;
-        }
-        let width = (PANEL_VALUES / below).clamp(1, below).min(PANEL_COLUMNS);
-        let Some(u) = self.reserve(&mut buffers.panel, below * width * size) else {
-            return false;
-        };
-        let mut host = vec![0.0f64; below * width];
-        let mut narrow = if single {
-            vec![0.0f32; below * width]
-        } else {
-            Vec::new()
-        };
-        let mut first = 0;
-        while first < below {
-            let end = (first + width).min(below);
-            let height = below - first;
-            let from = unsafe { lower.cast::<u8>().add(first * size) }.cast::<c_void>();
-            let count = height * (end - first);
-            let fine = if single {
-                let fine = k.gemm32(height, end - first, cols, from, rows, from, rows, u, height)
-                    && k.download(narrow.as_mut_ptr().cast(), u, count * 4);
-                for (wide, &value) in host[..count].iter_mut().zip(&narrow[..count]) {
-                    *wide = value as f64;
-                }
-                fine
-            } else {
-                k.gemm(height, end - first, cols, from, rows, from, rows, u, height)
-                    && k.download(host.as_mut_ptr().cast(), u, count * 8)
-            };
-            if !fine {
-                return false;
-            }
-            update(first, end, &host[..count]);
-            first = end;
-        }
-        true
     }
 }
 
@@ -253,7 +173,7 @@ pub fn set_parallel_products(enabled: bool) {
 /// True when the refined solves spread their matrix-vector products;
 /// `FEM_CONTACT_PARALLEL_PRODUCTS` gives the first value.
 pub fn parallel_products() -> bool {
-    switch(&PARALLEL, "FEM_CONTACT_PARALLEL_PRODUCTS", true)
+    switch(&PARALLEL, "FEM_CONTACT_PARALLEL_PRODUCTS", false)
 }
 
 /// Lets the processor compute the large supernodes of large systems in

@@ -108,11 +108,15 @@ pub fn improve(
     for (left, &wanted) in residual.iter_mut().zip(given) {
         *left = wanted - *left;
     }
+    let mut steps = 0;
+    if largest(&residual) <= goal * scale {
+        trace(steps, goal);
+        return steps;
+    }
     let mut direction = residual.clone();
     precondition(&mut direction);
     let mut rho = dot(&residual, &direction);
     let mut image = vec![0.0; size];
-    let mut steps = 0;
     while steps < STEPS && largest(&residual) > goal * scale && rho > 0.0 {
         product(lower, &direction, &mut image);
         let alpha = rho / dot(&direction, &image);
@@ -130,10 +134,14 @@ pub fn improve(
         }
         steps += 1;
     }
+    trace(steps, goal);
+    steps
+}
+
+fn trace(steps: usize, goal: f64) {
     if std::env::var_os("FEM_CONTACT_TRACE").is_some() {
         eprintln!("fem-contact: refinement steps {steps} to {goal:.0e}");
     }
-    steps
 }
 
 /// Solves every column of `right` to the residual `goal`, starting from
