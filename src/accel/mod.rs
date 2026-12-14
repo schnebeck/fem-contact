@@ -20,7 +20,11 @@
 #[cfg(feature = "accel")]
 mod cuda;
 #[cfg(feature = "accel")]
+mod cuda_calls;
+#[cfg(feature = "accel")]
 mod hip;
+#[cfg(feature = "accel")]
+mod hip_calls;
 
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};

@@ -13,7 +13,7 @@ use libloading::Library;
 
 use super::{Device, Kernels, Ptr};
 
-type Handle = *mut c_void;
+pub(super) type Handle = *mut c_void;
 
 const HIP: &[&str] = &[
     "libamdhip64.so",
@@ -41,11 +41,11 @@ const SOLVER: &[&str] = &[
 const HOMES: &[&str] = &["HIP_PATH", "ROCM_PATH"];
 
 // rocBLAS enumerations.
-const NONE: i32 = 111;
-const TRANSPOSE: i32 = 112;
-const LOWER: i32 = 122;
-const NON_UNIT: i32 = 131;
-const RIGHT: i32 = 142;
+pub(super) const NONE: i32 = 111;
+pub(super) const TRANSPOSE: i32 = 112;
+pub(super) const LOWER: i32 = 122;
+pub(super) const NON_UNIT: i32 = 131;
+pub(super) const RIGHT: i32 = 142;
 
 type Trsm32 = unsafe extern "C" fn(
     Handle,
@@ -108,19 +108,19 @@ type Gemm = unsafe extern "C" fn(
     i32,
 ) -> i32;
 
-struct Hip {
-    malloc: unsafe extern "C" fn(*mut Ptr, usize) -> i32,
-    free: unsafe extern "C" fn(Ptr) -> i32,
-    memcpy: unsafe extern "C" fn(Ptr, *const c_void, usize, i32) -> i32,
-    trsm: Trsm,
-    gemm: Gemm,
-    trsm32: Trsm32,
-    gemm32: Gemm32,
-    potrf: unsafe extern "C" fn(Handle, i32, i32, Ptr, i32, *mut i32) -> i32,
-    potrf32: unsafe extern "C" fn(Handle, i32, i32, Ptr, i32, *mut i32) -> i32,
-    handle: Handle,
-    info: Ptr,
-    _libraries: [Library; 3],
+pub(super) struct Hip {
+    pub(super) malloc: unsafe extern "C" fn(*mut Ptr, usize) -> i32,
+    pub(super) free: unsafe extern "C" fn(Ptr) -> i32,
+    pub(super) memcpy: unsafe extern "C" fn(Ptr, *const c_void, usize, i32) -> i32,
+    pub(super) trsm: Trsm,
+    pub(super) gemm: Gemm,
+    pub(super) trsm32: Trsm32,
+    pub(super) gemm32: Gemm32,
+    pub(super) potrf: unsafe extern "C" fn(Handle, i32, i32, Ptr, i32, *mut i32) -> i32,
+    pub(super) potrf32: unsafe extern "C" fn(Handle, i32, i32, Ptr, i32, *mut i32) -> i32,
+    pub(super) handle: Handle,
+    pub(super) info: Ptr,
+    pub(super) _libraries: [Library; 3],
 }
 
 // SAFETY: the rocBLAS handle is used under the mutex of the owning device.
@@ -193,164 +193,4 @@ pub(super) fn open() -> Option<Device> {
     };
     kernels.info = kernels.alloc(8)?;
     Some(Device::new(name, Box::new(kernels)))
-}
-
-impl Kernels for Hip {
-    fn alloc(&self, bytes: usize) -> Option<Ptr> {
-        let mut at: Ptr = std::ptr::null_mut();
-        (unsafe { (self.malloc)(&mut at, bytes) } == 0).then_some(at)
-    }
-
-    fn free(&self, at: Ptr) {
-        unsafe { (self.free)(at) };
-    }
-
-    fn upload(&self, to: Ptr, from: *const c_void, bytes: usize) -> bool {
-        unsafe { (self.memcpy)(to, from, bytes, 1) == 0 }
-    }
-
-    fn download(&self, to: *mut c_void, from: Ptr, bytes: usize) -> bool {
-        unsafe { (self.memcpy)(to, from, bytes, 2) == 0 }
-    }
-
-    fn potrf(&self, n: usize, a: Ptr, lda: usize) -> bool {
-        let status = unsafe {
-            (self.potrf)(
-                self.handle,
-                LOWER,
-                n as i32,
-                a,
-                lda as i32,
-                self.info.cast(),
-            )
-        };
-        let mut info = 0i32;
-        status == 0 && self.download((&mut info as *mut i32).cast(), self.info, 4) && info == 0
-    }
-
-    fn trsm(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
-        let one = 1.0f64;
-        let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
-        unsafe {
-            (self.trsm)(
-                self.handle,
-                RIGHT,
-                LOWER,
-                TRANSPOSE,
-                NON_UNIT,
-                m,
-                n,
-                &one,
-                l,
-                ldl,
-                b,
-                ldb,
-            ) == 0
-        }
-    }
-
-    fn gemm(
-        &self,
-        m: usize,
-        n: usize,
-        k: usize,
-        a: Ptr,
-        lda: usize,
-        b: Ptr,
-        ldb: usize,
-        c: Ptr,
-        ldc: usize,
-    ) -> bool {
-        let (one, zero) = (1.0f64, 0.0f64);
-        let (m, n, k) = (m as i32, n as i32, k as i32);
-        let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
-        unsafe {
-            (self.gemm)(
-                self.handle,
-                NONE,
-                TRANSPOSE,
-                m,
-                n,
-                k,
-                &one,
-                a,
-                lda,
-                b,
-                ldb,
-                &zero,
-                c,
-                ldc,
-            ) == 0
-        }
-    }
-    fn potrf32(&self, n: usize, a: Ptr, lda: usize) -> bool {
-        let status = unsafe {
-            (self.potrf32)(
-                self.handle,
-                LOWER,
-                n as i32,
-                a,
-                lda as i32,
-                self.info.cast(),
-            )
-        };
-        let mut info = 0i32;
-        status == 0 && self.download((&mut info as *mut i32).cast(), self.info, 4) && info == 0
-    }
-
-    fn trsm32(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
-        let one = 1.0f32;
-        let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
-        unsafe {
-            (self.trsm32)(
-                self.handle,
-                RIGHT,
-                LOWER,
-                TRANSPOSE,
-                NON_UNIT,
-                m,
-                n,
-                &one,
-                l,
-                ldl,
-                b,
-                ldb,
-            ) == 0
-        }
-    }
-
-    fn gemm32(
-        &self,
-        m: usize,
-        n: usize,
-        k: usize,
-        a: Ptr,
-        lda: usize,
-        b: Ptr,
-        ldb: usize,
-        c: Ptr,
-        ldc: usize,
-    ) -> bool {
-        let (one, zero) = (1.0f32, 0.0f32);
-        let (m, n, k) = (m as i32, n as i32, k as i32);
-        let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
-        unsafe {
-            (self.gemm32)(
-                self.handle,
-                NONE,
-                TRANSPOSE,
-                m,
-                n,
-                k,
-                &one,
-                a,
-                lda,
-                b,
-                ldb,
-                &zero,
-                c,
-                ldc,
-            ) == 0
-        }
-    }
 }
