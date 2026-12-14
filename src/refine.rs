@@ -8,16 +8,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A factor whose large supernodes came from single precision solves to
-//! about seven digits. The residual `b - A x` in double precision, solved
-//! with the same factor and added to `x`, gains about seven digits per
-//! step; the steps end when the residual is small against `b`.
+//! a few digits only. Conjugate gradients on the matrix in double
+//! precision, with that factor as preconditioner, regain the full
+//! accuracy in a few steps; they end when the residual is small against
+//! the right-hand side.
 
 use faer::prelude::*;
 use faer::sparse::SparseColMat;
 use faer::{MatMut, MatRef};
 
 /// Most refinement steps.
-const STEPS: usize = 5;
+const STEPS: usize = 12;
 
 /// Residual against the right-hand side at which the steps end.
 const ENOUGH: f64 = 1e-10;
@@ -42,33 +43,48 @@ fn largest(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |top, value| top.max(value.abs()))
 }
 
-/// Solves every column of `right` with `substitute` and refines it
-/// against `lower`.
-pub fn solve(
-    lower: &SparseColMat<usize, f64>,
-    right: MatMut<'_, f64>,
-    substitute: &dyn Fn(MatMut<'_, f64>),
-) {
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// Solves every column of `right` by conjugate gradients on `lower`,
+/// preconditioned with the inexact factor behind `substitute`.
+pub fn solve(lower: &SparseColMat<usize, f64>, right: MatMut<'_, f64>, substitute: &dyn Fn(MatMut<'_, f64>)) {
     let mut right = right;
     let size = right.nrows();
+    let precondition = |values: &mut Vec<f64>| substitute(MatMut::from_column_major_slice_mut(values, size, 1));
     let mut steps = 0;
     for column in 0..right.ncols() {
         let given: Vec<f64> = (0..size).map(|row| right[(row, column)]).collect();
-        let mut solution = given.clone();
-        substitute(MatMut::from_column_major_slice_mut(&mut solution, size, 1));
-        let mut residual = vec![0.0; size];
         let scale = largest(&given).max(f64::MIN_POSITIVE);
+        let mut solution = given.clone();
+        precondition(&mut solution);
+        let mut residual = vec![0.0; size];
+        product(lower, &solution, &mut residual);
+        for (left, &wanted) in residual.iter_mut().zip(&given) {
+            *left = wanted - *left;
+        }
+        let mut direction = residual.clone();
+        precondition(&mut direction);
+        let mut rho = dot(&residual, &direction);
+        let mut image = vec![0.0; size];
         for _ in 0..STEPS {
-            product(lower, &solution, &mut residual);
-            for (left, &wanted) in residual.iter_mut().zip(&given) {
-                *left = wanted - *left;
-            }
-            if largest(&residual) <= ENOUGH * scale {
+            if largest(&residual) <= ENOUGH * scale || rho <= 0.0 {
                 break;
             }
-            substitute(MatMut::from_column_major_slice_mut(&mut residual, size, 1));
-            for (value, &change) in solution.iter_mut().zip(&residual) {
-                *value += change;
+            product(lower, &direction, &mut image);
+            let alpha = rho / dot(&direction, &image);
+            for row in 0..size {
+                solution[row] += alpha * direction[row];
+                residual[row] -= alpha * image[row];
+            }
+            let mut search = residual.clone();
+            precondition(&mut search);
+            let next = dot(&residual, &search);
+            let beta = next / rho;
+            rho = next;
+            for row in 0..size {
+                direction[row] = search[row] + beta * direction[row];
             }
             steps += 1;
         }
