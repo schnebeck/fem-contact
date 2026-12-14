@@ -27,6 +27,7 @@ mod hip;
 mod hip_calls;
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Device memory address.
@@ -220,7 +221,30 @@ impl Device {
 }
 
 static DEVICE: OnceLock<Option<Device>> = OnceLock::new();
-static OWN: OnceLock<bool> = OnceLock::new();
+static CARD: AtomicBool = AtomicBool::new(true);
+static PARALLEL: AtomicBool = AtomicBool::new(true);
+
+/// Lets the factorisation use a card or keeps it on the processor.
+pub fn set_card(enabled: bool) {
+    CARD.store(enabled, Ordering::Relaxed);
+}
+
+/// Spreads the matrix-vector products of the refined solves over all
+/// threads, or keeps them on one.
+pub fn set_parallel_products(enabled: bool) {
+    PARALLEL.store(enabled, Ordering::Relaxed);
+}
+
+/// True when the refined solves spread their matrix-vector products.
+pub fn parallel_products() -> bool {
+    PARALLEL.load(Ordering::Relaxed)
+}
+
+/// Name of the card that the factorisation can use, whether it is
+/// switched on or not.
+pub fn found() -> Option<String> {
+    opened().map(|device| device.name().to_string())
+}
 
 fn choice() -> String {
     std::env::var("FEM_CONTACT_ACCEL")
@@ -243,8 +267,12 @@ fn open(_wanted: &str) -> Option<Device> {
     None
 }
 
-/// The card in use, opened on the first call.
+/// The card in use, opened on the first call; none while switched off.
 pub fn device() -> Option<&'static Device> {
+    opened().filter(|_| CARD.load(Ordering::Relaxed))
+}
+
+fn opened() -> Option<&'static Device> {
     DEVICE
         .get_or_init(|| {
             let wanted = choice();
@@ -272,5 +300,5 @@ pub fn processor_only() -> bool {
 
 /// True when the own supernodal factorisation runs, with or without card.
 pub fn own_factorisation() -> bool {
-    *OWN.get_or_init(|| choice() == "cpu" || device().is_some())
+    processor_only() || device().is_some()
 }

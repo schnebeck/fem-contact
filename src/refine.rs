@@ -16,6 +16,9 @@
 use faer::prelude::*;
 use faer::sparse::SparseColMat;
 use faer::{MatMut, MatRef};
+use rayon::prelude::*;
+
+use crate::accel;
 
 /// Most refinement steps.
 const STEPS: usize = 12;
@@ -23,11 +26,19 @@ const STEPS: usize = 12;
 /// Residual against the right-hand side at which the steps end.
 const ENOUGH: f64 = 1e-10;
 
-/// `y = A x` for the symmetric matrix given by its lower triangle.
-fn product(lower: &SparseColMat<usize, f64>, x: &[f64], y: &mut [f64]) {
-    y.fill(0.0);
+/// Columns per task of a parallel product.
+const CHUNK: usize = 4096;
+
+/// `y += A x` for the columns `columns` of the symmetric matrix given by
+/// its lower triangle.
+fn add_columns(
+    lower: &SparseColMat<usize, f64>,
+    columns: std::ops::Range<usize>,
+    x: &[f64],
+    y: &mut [f64],
+) {
     let lower = lower.as_ref();
-    for column in 0..lower.ncols() {
+    for column in columns {
         let rows = lower.symbolic().row_idx_of_col_raw(column);
         let values = lower.val_of_col(column);
         for (&row, &value) in rows.iter().zip(values) {
@@ -37,6 +48,38 @@ fn product(lower: &SparseColMat<usize, f64>, x: &[f64], y: &mut [f64]) {
             }
         }
     }
+}
+
+/// `y = A x`; in parallel every task sums its columns into its own vector.
+fn product(lower: &SparseColMat<usize, f64>, x: &[f64], y: &mut [f64]) {
+    let size = x.len();
+    y.fill(0.0);
+    if !accel::parallel_products() || size < 2 * CHUNK {
+        add_columns(lower, 0..size, x, y);
+        return;
+    }
+    let sum = (0..size.div_ceil(CHUNK))
+        .into_par_iter()
+        .fold(
+            || vec![0.0; size],
+            |mut part, chunk| {
+                add_columns(
+                    lower,
+                    chunk * CHUNK..((chunk + 1) * CHUNK).min(size),
+                    x,
+                    &mut part,
+                );
+                part
+            },
+        )
+        .reduce(
+            || vec![0.0; size],
+            |mut left, right| {
+                left.iter_mut().zip(&right).for_each(|(a, b)| *a += b);
+                left
+            },
+        );
+    y.copy_from_slice(&sum);
 }
 
 fn largest(values: &[f64]) -> f64 {
@@ -49,10 +92,15 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 /// Solves every column of `right` by conjugate gradients on `lower`,
 /// preconditioned with the inexact factor behind `substitute`.
-pub fn solve(lower: &SparseColMat<usize, f64>, right: MatMut<'_, f64>, substitute: &dyn Fn(MatMut<'_, f64>)) {
+pub fn solve(
+    lower: &SparseColMat<usize, f64>,
+    right: MatMut<'_, f64>,
+    substitute: &dyn Fn(MatMut<'_, f64>),
+) {
     let mut right = right;
     let size = right.nrows();
-    let precondition = |values: &mut Vec<f64>| substitute(MatMut::from_column_major_slice_mut(values, size, 1));
+    let precondition =
+        |values: &mut Vec<f64>| substitute(MatMut::from_column_major_slice_mut(values, size, 1));
     let mut steps = 0;
     for column in 0..right.ncols() {
         let given: Vec<f64> = (0..size).map(|row| right[(row, column)]).collect();
