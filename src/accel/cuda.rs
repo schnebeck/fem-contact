@@ -21,6 +21,8 @@ const RUNTIME: &[&str] = &[
     "libcudart.so",
     "libcudart.so.13",
     "libcudart.so.12",
+    "/usr/local/cuda/lib64/libcudart.so",
+    "/opt/cuda/lib64/libcudart.so",
     "cudart64_13.dll",
     "cudart64_12.dll",
 ];
@@ -28,6 +30,8 @@ const BLAS: &[&str] = &[
     "libcublas.so",
     "libcublas.so.13",
     "libcublas.so.12",
+    "/usr/local/cuda/lib64/libcublas.so",
+    "/opt/cuda/lib64/libcublas.so",
     "cublas64_13.dll",
     "cublas64_12.dll",
 ];
@@ -35,6 +39,8 @@ const SOLVER: &[&str] = &[
     "libcusolver.so",
     "libcusolver.so.12",
     "libcusolver.so.11",
+    "/usr/local/cuda/lib64/libcusolver.so",
+    "/opt/cuda/lib64/libcusolver.so",
     "cusolver64_12.dll",
     "cusolver64_11.dll",
 ];

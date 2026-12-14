@@ -3,6 +3,12 @@
 All notable changes of `fem-contact`, newest first. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.1
+
+- **CUDA on Linux:** besides the system search and `CUDA_PATH`/`CUDA_HOME`, the libraries of an NVIDIA card are
+  looked for in `/usr/local/cuda/lib64` and `/opt/cuda/lib64`, where NVIDIA's installer and Arch Linux put them
+  without registering the folder with the loader.
+
 ## 0.6.0
 
 - **Graphics cards:** large systems can be factorised on an AMD card through HIP, rocBLAS and rocSOLVER or on an

@@ -174,7 +174,8 @@ for step in &analysis.steps {
 Large systems, from about a million unknowns on, spend most of their time in the numeric factorisation. With the
 feature `accel` (on by default) the library looks for the HIP libraries of an AMD card (ROCm on Linux, HIP SDK on
 Windows) or for CUDA, cuBLAS and cuSOLVER of an NVIDIA card when it starts, in the system search path and below
-`HIP_PATH`, `ROCM_PATH`, `CUDA_PATH` or `CUDA_HOME`. Nothing has to be installed to build or run it; without a card
+`HIP_PATH`, `ROCM_PATH`, `CUDA_PATH` or `CUDA_HOME`, and on Linux also in `/opt/rocm/lib`, `/usr/local/cuda/lib64` and
+`/opt/cuda/lib64`. A card needs the libraries of ROCm or of the CUDA toolkit, not only the graphics driver. Nothing has to be installed to build or run it; without a card
 it computes on the processor as before.
 
 When a card is found, the large blocks of the factorisation run on it in single precision, and conjugate gradients

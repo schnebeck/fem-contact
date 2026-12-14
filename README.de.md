@@ -182,7 +182,9 @@ Ein Modell ohne Kontakt und Balken rechnet `solve()` mit einer einzigen Faktoris
 Bei großen Systemen ab etwa einer Million Unbekannten kostet die numerische Zerlegung die meiste Zeit. Mit dem
 Feature `accel`, das standardmäßig aktiv ist, sucht die Bibliothek beim Start nach den HIP-Bibliotheken einer
 AMD-Karte (ROCm unter Linux, HIP SDK unter Windows) oder nach CUDA, cuBLAS und cuSOLVER einer NVIDIA-Karte. Sie
-schaut im Suchpfad des Systems und unter `HIP_PATH`, `ROCM_PATH`, `CUDA_PATH` oder `CUDA_HOME` nach. Zum Bauen und
+schaut im Suchpfad des Systems und unter `HIP_PATH`, `ROCM_PATH`, `CUDA_PATH` oder `CUDA_HOME` nach, unter Linux
+zusätzlich in `/opt/rocm/lib`, `/usr/local/cuda/lib64` und `/opt/cuda/lib64`. Die Karte braucht die Bibliotheken von
+ROCm oder dem CUDA-Toolkit; der Grafiktreiber allein genügt nicht. Zum Bauen und
 Ausführen muss nichts davon installiert sein; ohne Karte rechnet sie wie gewohnt auf dem Prozessor.
 
 Findet sie eine Karte, rechnet diese die großen Blöcke der Zerlegung in einfacher Genauigkeit. Ein CG-Verfahren auf
