@@ -17,36 +17,20 @@
 
 use std::time::Instant;
 
-use faer::dyn_stack::{MemBuffer, MemStack};
-use faer::linalg::cholesky::llt::factor::{
-    cholesky_in_place, cholesky_in_place_scratch, LltRegularization,
-};
-use faer::linalg::matmul::matmul;
-use faer::linalg::matmul::triangular::{self, BlockStructure};
-use faer::linalg::triangular_solve::solve_lower_triangular_in_place;
-use faer::prelude::*;
 use faer::sparse::linalg::cholesky::{SymbolicCholesky, SymbolicCholeskyRaw};
 use faer::sparse::SymbolicSparseColMatRef;
-use faer::{get_global_parallelism, Accum, MatMut, MatRef, Par};
 
 use crate::accel::Device;
+use crate::dense::processor;
 use crate::error::Error;
 use crate::update::scatter;
 
-/// Supernodes with at least this many flops go to the card.
+/// Supernodes with at least this many flops go to the card or, when it
+/// is chosen, to single precision on the processor.
 const DEVICE_FLOPS: f64 = 2e8;
 
 /// A card pays off when its supernodes hold at least this many flops.
 const CARD_WORTH: f64 = 1e12;
-
-/// Supernodes with at least this many flops use all threads.
-const PARALLEL_FLOPS: f64 = 1e6;
-
-/// Panel of an update on the processor, in values.
-const PANEL_VALUES: usize = 1 << 22;
-
-/// Widest panel of an update, in columns.
-const PANEL_COLUMNS: usize = 512;
 
 /// Supernodes, their rows and where the values of the matrix go.
 #[derive(Debug, Clone)]
@@ -137,13 +121,15 @@ impl Plan {
     }
 
     /// Values of the factor of the matrix with the values `values` at the
-    /// places of the plan's lower triangle; with `single` the card computes
-    /// its supernodes in single precision.
+    /// places of the plan's lower triangle. With `single` the card computes
+    /// its supernodes in single precision, with `processor_single` the
+    /// processor its large ones.
     pub fn factorise(
         &self,
         values: &[f64],
         device: Option<&Device>,
         single: bool,
+        processor_single: bool,
     ) -> Result<Vec<f64>, Error> {
         let mut factor = vec![0.0; *self.values_at.last().unwrap_or(&0)];
         for (&place, &value) in self.map.iter().zip(values) {
@@ -175,7 +161,8 @@ impl Plan {
                     count += 1;
                 }
                 _ => {
-                    processor(block, height, width, flops, &mut update)?;
+                    let narrow = processor_single && flops >= DEVICE_FLOPS;
+                    processor(block, height, width, flops, narrow, &mut update)?;
                     spent[1] += clock.elapsed().as_secs_f64();
                 }
             }
@@ -186,71 +173,4 @@ impl Plan {
         }
         Ok(factor)
     }
-}
-
-fn processor(
-    block: &mut [f64],
-    height: usize,
-    width: usize,
-    flops: f64,
-    update: &mut dyn FnMut(usize, usize, &[f64]),
-) -> Result<(), Error> {
-    let par = if flops >= PARALLEL_FLOPS {
-        get_global_parallelism()
-    } else {
-        Par::Seq
-    };
-    let below = height - width;
-    let mut whole = MatMut::from_column_major_slice_mut(block, height, width);
-    let (mut top, mut bottom) = whole.rb_mut().split_at_row_mut(width);
-    let scratch = cholesky_in_place_scratch::<f64>(width, par, Default::default());
-    let mut buffer = MemBuffer::try_new(scratch).map_err(|_| Error::NotHeld)?;
-    let regularization = LltRegularization::default();
-    cholesky_in_place(
-        top.rb_mut(),
-        regularization,
-        par,
-        MemStack::new(&mut buffer),
-        Default::default(),
-    )
-    .map_err(|_| Error::NotHeld)?;
-    if below == 0 {
-        return Ok(());
-    }
-    solve_lower_triangular_in_place(top.rb(), bottom.rb_mut().transpose_mut(), par);
-    let lower: MatRef<'_, f64> = bottom.rb();
-    let span = (PANEL_VALUES / below).clamp(1, below).min(PANEL_COLUMNS);
-    let mut panel = vec![0.0; below * span];
-    let mut first = 0;
-    while first < below {
-        let end = (first + span).min(below);
-        let tall = below - first;
-        let values = &mut panel[..tall * (end - first)];
-        let wide = end - first;
-        let target = MatMut::from_column_major_slice_mut(values, tall, wide);
-        let (square, rest) = target.split_at_row_mut(wide);
-        let right = lower.subrows(first, wide).transpose();
-        triangular::matmul(
-            square,
-            BlockStructure::TriangularLower,
-            Accum::Replace,
-            lower.subrows(first, wide),
-            BlockStructure::Rectangular,
-            right,
-            BlockStructure::Rectangular,
-            1.0,
-            par,
-        );
-        matmul(
-            rest,
-            Accum::Replace,
-            lower.subrows(end, below - end),
-            right,
-            1.0,
-            par,
-        );
-        update(first, end, values);
-        first = end;
-    }
-    Ok(())
 }

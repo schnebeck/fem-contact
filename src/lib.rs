@@ -61,6 +61,7 @@ mod beam_entries;
 pub mod ccx;
 mod contact;
 mod contact_blend;
+mod dense;
 pub mod element;
 mod error;
 pub mod factors;

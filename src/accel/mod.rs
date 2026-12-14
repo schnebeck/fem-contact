@@ -27,7 +27,7 @@ mod hip;
 mod hip_calls;
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Device memory address.
@@ -221,29 +221,59 @@ impl Device {
 }
 
 static DEVICE: OnceLock<Option<Device>> = OnceLock::new();
-static CARD: AtomicBool = AtomicBool::new(true);
-static PARALLEL: AtomicBool = AtomicBool::new(true);
+static CARD: AtomicU8 = AtomicU8::new(UNSET);
+static PARALLEL: AtomicU8 = AtomicU8::new(UNSET);
+static NARROW: AtomicU8 = AtomicU8::new(UNSET);
+
+const UNSET: u8 = 2;
+
+/// A switch whose first value comes from the environment variable `name`
+/// (`0` or `1`), else from `default`.
+fn switch(slot: &AtomicU8, name: &str, default: bool) -> bool {
+    let value = slot.load(Ordering::Relaxed);
+    if value != UNSET {
+        return value == 1;
+    }
+    let chosen = std::env::var(name).map_or(default, |text| text.trim() == "1");
+    slot.store(u8::from(chosen), Ordering::Relaxed);
+    chosen
+}
 
 /// Lets the factorisation use a card or keeps it on the processor.
 pub fn set_card(enabled: bool) {
-    CARD.store(enabled, Ordering::Relaxed);
+    CARD.store(u8::from(enabled), Ordering::Relaxed);
 }
 
 /// Spreads the matrix-vector products of the refined solves over all
 /// threads, or keeps them on one.
 pub fn set_parallel_products(enabled: bool) {
-    PARALLEL.store(enabled, Ordering::Relaxed);
+    PARALLEL.store(u8::from(enabled), Ordering::Relaxed);
 }
 
-/// True when the refined solves spread their matrix-vector products.
+/// True when the refined solves spread their matrix-vector products;
+/// `FEM_CONTACT_PARALLEL_PRODUCTS` gives the first value.
 pub fn parallel_products() -> bool {
-    PARALLEL.load(Ordering::Relaxed)
+    switch(&PARALLEL, "FEM_CONTACT_PARALLEL_PRODUCTS", true)
+}
+
+/// Lets the processor compute the large supernodes of large systems in
+/// single precision; the solves then refine the result.
+pub fn set_processor_single(enabled: bool) {
+    NARROW.store(u8::from(enabled), Ordering::Relaxed);
+}
+
+/// True when the processor computes large supernodes in single precision;
+/// `FEM_CONTACT_PROCESSOR_SINGLE` gives the first value.
+pub fn processor_single() -> bool {
+    switch(&NARROW, "FEM_CONTACT_PROCESSOR_SINGLE", false)
 }
 
 /// The outcome of the search for a card once it has run: the name of
 /// the card or none; `None` while nobody has looked yet.
 pub fn known() -> Option<Option<String>> {
-    DEVICE.get().map(|found| found.as_ref().map(|device| device.name().to_string()))
+    DEVICE
+        .get()
+        .map(|found| found.as_ref().map(|device| device.name().to_string()))
 }
 
 /// Name of the card that the factorisation can use, whether it is
@@ -275,7 +305,7 @@ fn open(_wanted: &str) -> Option<Device> {
 
 /// The card in use, opened on the first call; none while switched off.
 pub fn device() -> Option<&'static Device> {
-    opened().filter(|_| CARD.load(Ordering::Relaxed))
+    opened().filter(|_| switch(&CARD, "FEM_CONTACT_CARD", true))
 }
 
 fn opened() -> Option<&'static Device> {
@@ -306,5 +336,5 @@ pub fn processor_only() -> bool {
 
 /// True when the own supernodal factorisation runs, with or without card.
 pub fn own_factorisation() -> bool {
-    processor_only() || device().is_some()
+    processor_only() || processor_single() || device().is_some()
 }

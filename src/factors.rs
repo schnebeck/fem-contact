@@ -85,7 +85,7 @@ pub fn plan_for(
         return None;
     }
     let plan = Plan::new(symbolic, lower)?;
-    if accel::device().is_some() && !plan.worth_a_card() && !accel::processor_only() {
+    if !plan.worth_a_card() && !accel::processor_only() {
         return None;
     }
     Some(Arc::new(plan))
@@ -105,9 +105,10 @@ pub fn numeric(
     let values = matrix.val();
     let device = accel::device().filter(|_| plan.worth_a_card());
     let single = device.is_some() && accel::single();
-    let (numeric, inexact) = match plan.factorise(values, device, single) {
-        Ok(numeric) => (numeric, single),
-        Err(_) if device.is_some() => (plan.factorise(values, None, false)?, false),
+    let narrow = accel::processor_single() && plan.worth_a_card();
+    let (numeric, inexact) = match plan.factorise(values, device, single, narrow) {
+        Ok(numeric) => (numeric, single || narrow),
+        Err(_) if device.is_some() => (plan.factorise(values, None, false, narrow)?, narrow),
         Err(error) => return Err(error),
     };
     let exact = match inexact {
