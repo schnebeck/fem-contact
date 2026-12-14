@@ -33,6 +33,9 @@ const SOLVER: &[&str] = &[
     "cusolver64_11.dll",
 ];
 
+/// Variables that name the folder of an installed CUDA toolkit.
+const HOMES: &[&str] = &["CUDA_PATH", "CUDA_HOME"];
+
 // cuBLAS enumerations.
 const NONE: i32 = 0;
 const TRANSPOSE: i32 = 1;
@@ -72,9 +75,9 @@ macro_rules! symbol {
 }
 
 pub(super) fn open() -> Option<Device> {
-    let runtime = first(RUNTIME)?;
-    let blas = first(BLAS)?;
-    let solver = first(SOLVER)?;
+    let runtime = first(RUNTIME, HOMES)?;
+    let blas = first(BLAS, HOMES)?;
+    let solver = first(SOLVER, HOMES)?;
     let count: unsafe extern "C" fn(*mut i32) -> i32 = symbol!(runtime, b"cudaGetDeviceCount\0");
     let mut cards = 0;
     if unsafe { count(&mut cards) } != 0 || cards < 1 {

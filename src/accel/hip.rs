@@ -26,6 +26,9 @@ const HIP: &[&str] = &[
 const BLAS: &[&str] = &["librocblas.so", "librocblas.so.5", "librocblas.so.4", "/opt/rocm/lib/librocblas.so", "rocblas.dll"];
 const SOLVER: &[&str] = &["librocsolver.so", "librocsolver.so.0", "/opt/rocm/lib/librocsolver.so", "rocsolver.dll"];
 
+/// Variables that name the folder of an installed ROCm or HIP SDK.
+const HOMES: &[&str] = &["HIP_PATH", "ROCM_PATH"];
+
 // rocBLAS enumerations.
 const NONE: i32 = 111;
 const TRANSPOSE: i32 = 112;
@@ -53,8 +56,16 @@ struct Hip {
 unsafe impl Send for Hip {}
 unsafe impl Sync for Hip {}
 
-pub(super) fn first(names: &[&str]) -> Option<Library> {
-    names.iter().find_map(|name| unsafe { Library::new(name) }.ok())
+/// Opens the first library of `names` found by the system search or in
+/// `bin`, `lib` or `lib64` below the folder named by one of `homes`.
+pub(super) fn first(names: &[&str], homes: &[&str]) -> Option<Library> {
+    let mut places: Vec<std::path::PathBuf> = names.iter().map(Into::into).collect();
+    for home in homes.iter().filter_map(std::env::var_os) {
+        for part in ["bin", "lib", "lib64"] {
+            places.extend(names.iter().map(|name| std::path::Path::new(&home).join(part).join(name)));
+        }
+    }
+    places.iter().find_map(|place| unsafe { Library::new(place) }.ok())
 }
 
 macro_rules! symbol {
@@ -64,9 +75,9 @@ macro_rules! symbol {
 }
 
 pub(super) fn open() -> Option<Device> {
-    let hip = first(HIP)?;
-    let blas = first(BLAS)?;
-    let solver = first(SOLVER)?;
+    let hip = first(HIP, HOMES)?;
+    let blas = first(BLAS, HOMES)?;
+    let solver = first(SOLVER, HOMES)?;
     let count: unsafe extern "C" fn(*mut i32) -> i32 = symbol!(hip, b"hipGetDeviceCount\0");
     let mut cards = 0;
     if unsafe { count(&mut cards) } != 0 || cards < 1 {

@@ -15,8 +15,11 @@
 //! later supernodes it touches. Large supernodes go to a graphics card
 //! when one is open; the update reaches the host in panels of columns.
 
+use std::time::Instant;
+
 use faer::dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::cholesky::llt::factor::{cholesky_in_place, cholesky_in_place_scratch, LltRegularization};
+use faer::linalg::matmul::triangular::{self, BlockStructure};
 use faer::linalg::matmul::matmul;
 use faer::linalg::triangular_solve::solve_lower_triangular_in_place;
 use faer::sparse::linalg::cholesky::{SymbolicCholesky, SymbolicCholeskyRaw};
@@ -36,6 +39,9 @@ const PARALLEL_FLOPS: f64 = 1e6;
 
 /// Panel of an update on the processor, in values.
 const PANEL_VALUES: usize = 1 << 22;
+
+/// Widest panel of an update, in columns.
+const PANEL_COLUMNS: usize = 512;
 
 /// Supernodes, their rows and where the values of the matrix go.
 #[derive(Debug, Clone)]
@@ -109,6 +115,8 @@ impl Plan {
             factor[place] += value;
         }
         let mut relative = Vec::new();
+        let mut spent = [0.0f64; 3];
+        let mut count = 0usize;
         for node in 0..self.begin.len() - 1 {
             let width = self.begin[node + 1] - self.begin[node];
             let height = self.height(node);
@@ -116,17 +124,29 @@ impl Plan {
             let (_, tail) = factor.split_at_mut(self.values_at[node]);
             let (block, later) = tail.split_at_mut(height * width);
             let flops = (width * width) as f64 * (width as f64 / 3.0 + below as f64) + (below * below * width) as f64;
+            let clock = Instant::now();
             let mut update = |first: usize, end: usize, panel: &[f64]| {
+                let clock = Instant::now();
                 scatter(self, node, first, end, panel, later, &mut relative);
+                spent[2] += clock.elapsed().as_secs_f64();
             };
             match device {
                 Some(card) if flops >= DEVICE_FLOPS => {
                     if !card.supernode(block, height, width, &mut update) {
                         return Err(Error::NotHeld);
                     }
+                    spent[0] += clock.elapsed().as_secs_f64();
+                    count += 1;
                 }
-                _ => processor(block, height, width, flops, &mut update)?,
+                _ => {
+                    processor(block, height, width, flops, &mut update)?;
+                    spent[1] += clock.elapsed().as_secs_f64();
+                }
             }
+        }
+        if std::env::var_os("FEM_CONTACT_TRACE").is_some() {
+            let [card, host, scattered] = spent;
+            eprintln!("fem-contact: own factor: card {count} nodes {card:.2} s, processor {host:.2} s, scatter within both {scattered:.2} s");
         }
         Ok(factor)
     }
@@ -147,17 +167,29 @@ fn processor(block: &mut [f64], height: usize, width: usize, flops: f64, update:
     }
     solve_lower_triangular_in_place(top.rb(), bottom.rb_mut().transpose_mut(), par);
     let lower: MatRef<'_, f64> = bottom.rb();
-    let span = (PANEL_VALUES / below).clamp(1, below);
+    let span = (PANEL_VALUES / below).clamp(1, below).min(PANEL_COLUMNS);
     let mut panel = vec![0.0; below * span];
     let mut first = 0;
     while first < below {
         let end = (first + span).min(below);
         let tall = below - first;
         let values = &mut panel[..tall * (end - first)];
-        let target = MatMut::from_column_major_slice_mut(values, tall, end - first);
-        let left = lower.subrows(first, tall);
-        let right = lower.subrows(first, end - first).transpose();
-        matmul(target, Accum::Replace, left, right, 1.0, par);
+        let wide = end - first;
+        let target = MatMut::from_column_major_slice_mut(values, tall, wide);
+        let (square, rest) = target.split_at_row_mut(wide);
+        let right = lower.subrows(first, wide).transpose();
+        triangular::matmul(
+            square,
+            BlockStructure::TriangularLower,
+            Accum::Replace,
+            lower.subrows(first, wide),
+            BlockStructure::Rectangular,
+            right,
+            BlockStructure::Rectangular,
+            1.0,
+            par,
+        );
+        matmul(rest, Accum::Replace, lower.subrows(end, below - end), right, 1.0, par);
         update(first, end, values);
         first = end;
     }

@@ -67,6 +67,10 @@ pub struct Device {
 /// Largest panel of an update in values, about 512 MB.
 pub const PANEL_VALUES: usize = 1 << 26;
 
+/// Widest panel of an update, in columns; narrow panels waste little on
+/// the upper triangle that the product computes in vain.
+pub const PANEL_COLUMNS: usize = 2048;
+
 impl Device {
     fn new(name: String, kernels: Box<dyn Kernels>) -> Device {
         let none = (std::ptr::null_mut(), 0);
@@ -113,7 +117,7 @@ impl Device {
         if !ok || below == 0 {
             return ok;
         }
-        let width = (PANEL_VALUES / below).clamp(1, below);
+        let width = (PANEL_VALUES / below).clamp(1, below).min(PANEL_COLUMNS);
         let Some(u) = self.reserve(&mut buffers.panel, below * width * 8) else {
             return false;
         };
