@@ -21,8 +21,10 @@ use faer::sparse::linalg::cholesky::{
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 use faer::{get_global_parallelism, Conj, MatMut, Side};
 
+use crate::accel;
 use crate::error::Error;
 use crate::nd;
+use crate::supernodal::Plan;
 
 /// Smallest system that the nested dissection orders; below it the
 /// approximate minimum degree gives as little fill at less cost.
@@ -69,7 +71,40 @@ pub fn factorise(
     let entries = matrix.compute_nnz();
     let found = symbolic(matrix.symbolic(), ordering);
     let found = found.ok_or(Error::SystemLimit { unknowns, entries })?;
-    Factors::new(&found, matrix)
+    let plan = plan_for(&found, matrix.symbolic());
+    numeric(&found, plan.as_deref(), matrix)
+}
+
+/// Plan of the own supernodal factorisation when it is chosen.
+pub fn plan_for(symbolic: &SymbolicCholesky<usize>, lower: SymbolicSparseColMatRef<'_, usize>) -> Option<Arc<Plan>> {
+    if !accel::own_factorisation() {
+        return None;
+    }
+    Plan::new(symbolic, lower).map(Arc::new)
+}
+
+/// Numeric factorisation: with the plan by the own supernodal code and
+/// the card when one is open, else by `faer`. When the card fails, the
+/// processor repeats the work.
+pub fn numeric(
+    symbolic: &Arc<SymbolicCholesky<usize>>,
+    plan: Option<&Plan>,
+    matrix: SparseColMatRef<'_, usize, f64>,
+) -> Result<Factors, Error> {
+    let Some(plan) = plan else {
+        return Factors::new(symbolic, matrix);
+    };
+    let values = matrix.val();
+    let device = accel::device();
+    let numeric = match plan.factorise(values, device) {
+        Ok(numeric) => numeric,
+        Err(_) if device.is_some() => plan.factorise(values, None)?,
+        Err(error) => return Err(error),
+    };
+    Ok(Factors {
+        symbolic: Arc::clone(symbolic),
+        numeric,
+    })
 }
 
 /// Numeric Cholesky factors of a symmetric matrix given by its lower triangle.

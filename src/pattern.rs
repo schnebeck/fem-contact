@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::error::Error;
 use crate::factors::{self, Factors, Ordering};
+use crate::supernodal::Plan;
 use crate::staged::Entry;
 use faer::sparse::linalg::cholesky::SymbolicCholesky;
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMat};
@@ -27,6 +28,7 @@ pub struct Pattern {
     shape: SymbolicSparseColMat<usize>,
     values: Vec<f64>,
     factors: Arc<SymbolicCholesky<usize>>,
+    plan: Option<Arc<Plan>>,
 }
 
 fn place_of(entry: &Entry) -> (u32, u32) {
@@ -89,10 +91,12 @@ impl Pattern {
         let shape = SymbolicSparseColMat::new_checked(unknowns, unknowns, columns, None, rows);
         let factors = factors::symbolic(shape.as_ref(), ordering)
             .ok_or(Error::SystemLimit { unknowns, entries })?;
+        let plan = factors::plan_for(&factors, shape.as_ref());
         Ok(Pattern {
             shape,
             values,
             factors,
+            plan,
         })
     }
 
@@ -123,6 +127,6 @@ impl Pattern {
     /// Numeric factorisation of the values at the places of the pattern.
     pub fn factorise(&self, values: &[f64]) -> Result<Factors, Error> {
         let matrix = SparseColMatRef::new(self.shape.as_ref(), values);
-        Factors::new(&self.factors, matrix)
+        factors::numeric(&self.factors, self.plan.as_deref(), matrix)
     }
 }

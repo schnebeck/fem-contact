@@ -22,7 +22,13 @@ categories = ["science", "mathematics", "simulation"]
 [dependencies]
 rayon = "1"
 num_cpus = "1"
+libloading = { version = "0.8", optional = true }
 faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg", "rayon"] }
+
+[features]
+default = ["accel"]
+# Opens the libraries of a graphics card at run time when they are present.
+accel = ["dep:libloading"]
 
 # The sparse factorisation is too slow unoptimised for the solver tests.
 [profile.test]
