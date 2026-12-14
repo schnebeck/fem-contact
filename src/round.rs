@@ -23,7 +23,7 @@ use crate::staged::{Base, Entry, Run};
 
 /// Residual of a round against the limit of the run; the rounds before
 /// the last solve only this far.
-const ROUGH: f64 = 0.5;
+const ROUGH: f64 = 0.1;
 
 fn substitute(factors: &Factors, right: &[f64], goal: f64) -> Vec<f64> {
     let mut solved = Mat::<f64>::from_fn(right.len(), 1, |row, _| right[row]);
