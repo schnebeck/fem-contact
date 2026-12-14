@@ -108,8 +108,9 @@ impl Plan {
     }
 
     /// Values of the factor of the matrix with the values `values` at the
-    /// places of the plan's lower triangle.
-    pub fn factorise(&self, values: &[f64], device: Option<&Device>) -> Result<Vec<f64>, Error> {
+    /// places of the plan's lower triangle; with `single` the card computes
+/// its supernodes in single precision.
+    pub fn factorise(&self, values: &[f64], device: Option<&Device>, single: bool) -> Result<Vec<f64>, Error> {
         let mut factor = vec![0.0; *self.values_at.last().unwrap_or(&0)];
         for (&place, &value) in self.map.iter().zip(values) {
             factor[place] += value;
@@ -132,7 +133,7 @@ impl Plan {
             };
             match device {
                 Some(card) if flops >= DEVICE_FLOPS => {
-                    if !card.supernode(block, height, width, &mut update) {
+                    if !card.supernode(block, height, width, single, &mut update) {
                         return Err(Error::NotHeld);
                     }
                     spent[0] += clock.elapsed().as_secs_f64();

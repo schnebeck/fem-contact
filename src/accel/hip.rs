@@ -36,6 +36,9 @@ const LOWER: i32 = 122;
 const NON_UNIT: i32 = 131;
 const RIGHT: i32 = 142;
 
+type Trsm32 = unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, i32, *const f32, Ptr, i32, Ptr, i32) -> i32;
+type Gemm32 =
+    unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, *const f32, Ptr, i32, Ptr, i32, *const f32, Ptr, i32) -> i32;
 type Trsm = unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, i32, *const f64, Ptr, i32, Ptr, i32) -> i32;
 type Gemm =
     unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, *const f64, Ptr, i32, Ptr, i32, *const f64, Ptr, i32) -> i32;
@@ -46,7 +49,10 @@ struct Hip {
     memcpy: unsafe extern "C" fn(Ptr, *const c_void, usize, i32) -> i32,
     trsm: Trsm,
     gemm: Gemm,
+    trsm32: Trsm32,
+    gemm32: Gemm32,
     potrf: unsafe extern "C" fn(Handle, i32, i32, Ptr, i32, *mut i32) -> i32,
+    potrf32: unsafe extern "C" fn(Handle, i32, i32, Ptr, i32, *mut i32) -> i32,
     handle: Handle,
     info: Ptr,
     _libraries: [Library; 3],
@@ -103,6 +109,9 @@ pub(super) fn open() -> Option<Device> {
         memcpy: symbol!(hip, b"hipMemcpy\0"),
         trsm: symbol!(blas, b"rocblas_dtrsm\0"),
         gemm: symbol!(blas, b"rocblas_dgemm\0"),
+        trsm32: symbol!(blas, b"rocblas_strsm\0"),
+        gemm32: symbol!(blas, b"rocblas_sgemm\0"),
+        potrf32: symbol!(solver, b"rocsolver_spotrf\0"),
         potrf: symbol!(solver, b"rocsolver_dpotrf\0"),
         handle,
         info: std::ptr::null_mut(),
@@ -147,5 +156,23 @@ impl Kernels for Hip {
         let (m, n, k) = (m as i32, n as i32, k as i32);
         let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
         unsafe { (self.gemm)(self.handle, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
+    }
+    fn potrf32(&self, n: usize, a: Ptr, lda: usize) -> bool {
+        let status = unsafe { (self.potrf32)(self.handle, LOWER, n as i32, a, lda as i32, self.info.cast()) };
+        let mut info = 0i32;
+        status == 0 && self.download((&mut info as *mut i32).cast(), self.info, 4) && info == 0
+    }
+
+    fn trsm32(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
+        let one = 1.0f32;
+        let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
+        unsafe { (self.trsm32)(self.handle, RIGHT, LOWER, TRANSPOSE, NON_UNIT, m, n, &one, l, ldl, b, ldb) == 0 }
+    }
+
+    fn gemm32(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool {
+        let (one, zero) = (1.0f32, 0.0f32);
+        let (m, n, k) = (m as i32, n as i32, k as i32);
+        let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
+        unsafe { (self.gemm32)(self.handle, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
     }
 }

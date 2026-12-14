@@ -77,6 +77,7 @@ mod pair;
 mod pattern;
 mod pool;
 mod reactions;
+mod refine;
 mod result;
 mod round;
 mod rounds;

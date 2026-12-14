@@ -43,6 +43,9 @@ const LOWER: i32 = 0;
 const NON_UNIT: i32 = 0;
 const RIGHT: i32 = 1;
 
+type Trsm32 = unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, i32, *const f32, Ptr, i32, Ptr, i32) -> i32;
+type Gemm32 =
+    unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, *const f32, Ptr, i32, Ptr, i32, *const f32, Ptr, i32) -> i32;
 type Trsm = unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, i32, *const f64, Ptr, i32, Ptr, i32) -> i32;
 type Gemm =
     unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, *const f64, Ptr, i32, Ptr, i32, *const f64, Ptr, i32) -> i32;
@@ -55,8 +58,12 @@ struct Cuda {
     memcpy: unsafe extern "C" fn(Ptr, *const c_void, usize, i32) -> i32,
     trsm: Trsm,
     gemm: Gemm,
+    trsm32: Trsm32,
+    gemm32: Gemm32,
     potrf: Potrf,
     potrf_size: PotrfSize,
+    potrf32: Potrf,
+    potrf32_size: PotrfSize,
     blas: Handle,
     solver: Handle,
     info: Ptr,
@@ -95,6 +102,10 @@ pub(super) fn open() -> Option<Device> {
         memcpy: symbol!(runtime, b"cudaMemcpy\0"),
         trsm: symbol!(blas, b"cublasDtrsm_v2\0"),
         gemm: symbol!(blas, b"cublasDgemm_v2\0"),
+        trsm32: symbol!(blas, b"cublasStrsm_v2\0"),
+        gemm32: symbol!(blas, b"cublasSgemm_v2\0"),
+        potrf32: symbol!(solver, b"cusolverDnSpotrf\0"),
+        potrf32_size: symbol!(solver, b"cusolverDnSpotrf_bufferSize\0"),
         potrf: symbol!(solver, b"cusolverDnDpotrf\0"),
         potrf_size: symbol!(solver, b"cusolverDnDpotrf_bufferSize\0"),
         blas: blas_handle,
@@ -126,9 +137,47 @@ impl Kernels for Cuda {
     }
 
     fn potrf(&self, n: usize, a: Ptr, lda: usize) -> bool {
+        self.factor(n, a, lda, false)
+    }
+
+    fn trsm(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
+        let one = 1.0f64;
+        let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
+        unsafe { (self.trsm)(self.blas, RIGHT, LOWER, TRANSPOSE, NON_UNIT, m, n, &one, l, ldl, b, ldb) == 0 }
+    }
+
+    fn gemm(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool {
+        let (one, zero) = (1.0f64, 0.0f64);
+        let (m, n, k) = (m as i32, n as i32, k as i32);
+        let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
+        unsafe { (self.gemm)(self.blas, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
+    }
+    fn potrf32(&self, n: usize, a: Ptr, lda: usize) -> bool {
+        self.factor(n, a, lda, true)
+    }
+
+    fn trsm32(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
+        let one = 1.0f32;
+        let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
+        unsafe { (self.trsm32)(self.blas, RIGHT, LOWER, TRANSPOSE, NON_UNIT, m, n, &one, l, ldl, b, ldb) == 0 }
+    }
+
+    fn gemm32(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool {
+        let (one, zero) = (1.0f32, 0.0f32);
+        let (m, n, k) = (m as i32, n as i32, k as i32);
+        let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
+        unsafe { (self.gemm32)(self.blas, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
+    }
+}
+
+impl Cuda {
+    /// Cholesky factor in double or single precision with the workspace
+    /// that cuSOLVER asks for.
+    fn factor(&self, n: usize, a: Ptr, lda: usize, single: bool) -> bool {
         let (n, lda) = (n as i32, lda as i32);
+        let (size_of, run) = if single { (self.potrf32_size, self.potrf32) } else { (self.potrf_size, self.potrf) };
         let mut size = 0i32;
-        if unsafe { (self.potrf_size)(self.solver, LOWER, n, a, lda, &mut size) } != 0 {
+        if unsafe { size_of(self.solver, LOWER, n, a, lda, &mut size) } != 0 {
             return false;
         }
         let mut work = self.work.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -143,21 +192,8 @@ impl Kernels for Cuda {
             };
             *work = (at as usize, bytes);
         }
-        let status = unsafe { (self.potrf)(self.solver, LOWER, n, a, lda, work.0 as Ptr, size, self.info) };
+        let status = unsafe { run(self.solver, LOWER, n, a, lda, work.0 as Ptr, size, self.info) };
         let mut info = 0i32;
         status == 0 && self.download((&mut info as *mut i32).cast(), self.info, 4) && info == 0
-    }
-
-    fn trsm(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
-        let one = 1.0f64;
-        let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
-        unsafe { (self.trsm)(self.blas, RIGHT, LOWER, TRANSPOSE, NON_UNIT, m, n, &one, l, ldl, b, ldb) == 0 }
-    }
-
-    fn gemm(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool {
-        let (one, zero) = (1.0f64, 0.0f64);
-        let (m, n, k) = (m as i32, n as i32, k as i32);
-        let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
-        unsafe { (self.gemm)(self.blas, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
     }
 }

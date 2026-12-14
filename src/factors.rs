@@ -18,12 +18,13 @@ use faer::perm::PermRef;
 use faer::sparse::linalg::cholesky::{
     factorize_symbolic_cholesky, LltRef, SymbolicCholesky, SymmetricOrdering,
 };
-use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
+use faer::sparse::{SparseColMat, SparseColMatRef, SymbolicSparseColMat, SymbolicSparseColMatRef};
 use faer::{get_global_parallelism, Conj, MatMut, Side};
 
 use crate::accel;
 use crate::error::Error;
 use crate::nd;
+use crate::refine;
 use crate::supernodal::Plan;
 
 /// Smallest system that the nested dissection orders; below it the
@@ -96,15 +97,29 @@ pub fn numeric(
     };
     let values = matrix.val();
     let device = accel::device();
-    let numeric = match plan.factorise(values, device) {
-        Ok(numeric) => numeric,
-        Err(_) if device.is_some() => plan.factorise(values, None)?,
+    let single = device.is_some() && accel::single();
+    let (numeric, inexact) = match plan.factorise(values, device, single) {
+        Ok(numeric) => (numeric, single),
+        Err(_) if device.is_some() => (plan.factorise(values, None, false)?, false),
         Err(error) => return Err(error),
+    };
+    let exact = match inexact {
+        true => Some(Arc::new(owned(matrix))),
+        false => None,
     };
     Ok(Factors {
         symbolic: Arc::clone(symbolic),
         numeric,
+        exact,
     })
+}
+
+/// Copy of a lower triangle for the refinement of the solves.
+fn owned(matrix: SparseColMatRef<'_, usize, f64>) -> SparseColMat<usize, f64> {
+    let shape = matrix.symbolic();
+    let size = shape.ncols();
+    let places = SymbolicSparseColMat::new_checked(size, size, shape.col_ptr().to_vec(), None, shape.row_idx().to_vec());
+    SparseColMat::new(places, matrix.val().to_vec())
 }
 
 /// Numeric Cholesky factors of a symmetric matrix given by its lower triangle.
@@ -112,6 +127,8 @@ pub fn numeric(
 pub struct Factors {
     symbolic: Arc<SymbolicCholesky<usize>>,
     numeric: Vec<f64>,
+    /// The matrix itself when the factor is inexact and solves refine.
+    exact: Option<Arc<SparseColMat<usize, f64>>>,
 }
 
 impl Factors {
@@ -138,11 +155,19 @@ impl Factors {
         Ok(Factors {
             symbolic: Arc::clone(symbolic),
             numeric,
+            exact: None,
         })
     }
 
     /// Replaces the right-hand sides by the solutions.
     pub fn solve_in_place(&self, right: MatMut<'_, f64>) {
+        match &self.exact {
+            Some(lower) => refine::solve(lower, right, &|column| self.substitute(column)),
+            None => self.substitute(right),
+        }
+    }
+
+    fn substitute(&self, right: MatMut<'_, f64>) {
         let par = get_global_parallelism();
         let scratch = self
             .symbolic

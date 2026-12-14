@@ -77,8 +77,10 @@ fn main() {
         let ours = numeric(&found, Some(&plan), matrix).expect("own");
         let own_seconds = clock.elapsed().as_secs_f64();
         let a = reference.get_or_insert_with(|| solve(&theirs, size));
+        let clock = Instant::now();
         let b = solve(&ours, size);
+        let solve_seconds = clock.elapsed().as_secs_f64();
         let worst = (0..size).map(|row| (a[(row, 0)] - b[(row, 0)]).abs()).fold(0.0, f64::max);
-        println!("round {round}: faer {faer_seconds:.2} s, own {own_seconds:.2} s, largest difference {worst:.2e}");
+        println!("round {round}: faer {faer_seconds:.2} s, own {own_seconds:.2} s, own solve {solve_seconds:.2} s, largest difference {worst:.2e}");
     }
 }
