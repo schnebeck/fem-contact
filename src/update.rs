@@ -38,7 +38,15 @@ impl Shared {
 /// Subtracts the panel of columns `first..end` of the update of `node`
 /// from `later`, the values of all supernodes after `node`. `relative`
 /// keeps one place list per target between the calls.
-pub fn scatter(plan: &Plan, node: usize, first: usize, end: usize, panel: &[f64], later: &mut [f64], relative: &mut Vec<Vec<usize>>) {
+pub fn scatter(
+    plan: &Plan,
+    node: usize,
+    first: usize,
+    end: usize,
+    panel: &[f64],
+    later: &mut [f64],
+    relative: &mut Vec<Vec<usize>>,
+) {
     let pattern = &plan.rows[plan.rows_at[node]..plan.rows_at[node + 1]];
     let below = pattern.len();
     let tall = below - first;
@@ -63,7 +71,8 @@ pub fn scatter(plan: &Plan, node: usize, first: usize, end: usize, panel: &[f64]
     let relative = &relative[..];
     let column = |(group, j): (usize, usize)| {
         let (start, _, target) = groups[group];
-        let at = plan.values_at[target] - origin + (pattern[j] - plan.begin[target]) * plan.height(target);
+        let at = plan.values_at[target] - origin
+            + (pattern[j] - plan.begin[target]) * plan.height(target);
         let source = &panel[(j - first) * tall..][..tall];
         let places = &relative[group];
         for row in j..below {
@@ -76,7 +85,11 @@ pub fn scatter(plan: &Plan, node: usize, first: usize, end: usize, panel: &[f64]
         .enumerate()
         .flat_map(|(group, &(start, stop, _))| (start..stop).map(move |j| (group, j)));
     if (end - first) * tall >= PARALLEL_VALUES {
-        columns.collect::<Vec<_>>().into_par_iter().with_min_len(4).for_each(column);
+        columns
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .with_min_len(4)
+            .for_each(column);
     } else {
         columns.for_each(column);
     }

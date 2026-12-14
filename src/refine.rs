@@ -12,15 +12,15 @@
 //! with the same factor and added to `x`, gains about seven digits per
 //! step; the steps end when the residual is small against `b`.
 
-use faer::sparse::SparseColMat;
 use faer::prelude::*;
+use faer::sparse::SparseColMat;
 use faer::{MatMut, MatRef};
 
 /// Most refinement steps.
 const STEPS: usize = 5;
 
 /// Residual against the right-hand side at which the steps end.
-const ENOUGH: f64 = 1e-13;
+const ENOUGH: f64 = 1e-10;
 
 /// `y = A x` for the symmetric matrix given by its lower triangle.
 fn product(lower: &SparseColMat<usize, f64>, x: &[f64], y: &mut [f64]) {
@@ -44,7 +44,11 @@ fn largest(values: &[f64]) -> f64 {
 
 /// Solves every column of `right` with `substitute` and refines it
 /// against `lower`.
-pub fn solve(lower: &SparseColMat<usize, f64>, right: MatMut<'_, f64>, substitute: &dyn Fn(MatMut<'_, f64>)) {
+pub fn solve(
+    lower: &SparseColMat<usize, f64>,
+    right: MatMut<'_, f64>,
+    substitute: &dyn Fn(MatMut<'_, f64>),
+) {
     let mut right = right;
     let size = right.nrows();
     let mut steps = 0;

@@ -33,10 +33,15 @@ fn solve(factors: &Factors, size: usize) -> Mat<f64> {
 fn main() {
     let path = std::env::args().nth(1).expect("pattern file");
     let mut bytes = Vec::new();
-    std::fs::File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
+    std::fs::File::open(&path)
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
     let size = number(&bytes, 0) as usize;
     let count = number(&bytes, 8) as usize;
-    let col_ptr: Vec<usize> = (0..=size).map(|i| number(&bytes, 16 + 8 * i) as usize).collect();
+    let col_ptr: Vec<usize> = (0..=size)
+        .map(|i| number(&bytes, 16 + 8 * i) as usize)
+        .collect();
     let base = 16 + 8 * (size + 1);
     let rows: Vec<usize> = (0..count)
         .map(|i| u32::from_le_bytes(bytes[base + 4 * i..][..4].try_into().unwrap()) as usize)
@@ -64,7 +69,11 @@ fn main() {
     let clock = Instant::now();
     let found = symbolic(shape, Ordering::Dissection).expect("symbolic");
     let plan = Plan::new(&found, shape).expect("supernodal");
-    println!("n {size}, factor values {:.3e}, symbolic and plan {:.2} s", found.len_val(), clock.elapsed().as_secs_f64());
+    println!(
+        "n {size}, factor values {:.3e}, symbolic and plan {:.2} s",
+        found.len_val(),
+        clock.elapsed().as_secs_f64()
+    );
     if let Some(card) = fem_contact::accel::device() {
         println!("card: {}", card.name());
     }
@@ -80,7 +89,9 @@ fn main() {
         let clock = Instant::now();
         let b = solve(&ours, size);
         let solve_seconds = clock.elapsed().as_secs_f64();
-        let worst = (0..size).map(|row| (a[(row, 0)] - b[(row, 0)]).abs()).fold(0.0, f64::max);
+        let worst = (0..size)
+            .map(|row| (a[(row, 0)] - b[(row, 0)]).abs())
+            .fold(0.0, f64::max);
         println!("round {round}: faer {faer_seconds:.2} s, own {own_seconds:.2} s, own solve {solve_seconds:.2} s, largest difference {worst:.2e}");
     }
 }

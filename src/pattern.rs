@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use crate::error::Error;
 use crate::factors::{self, Factors, Ordering};
-use crate::supernodal::Plan;
 use crate::staged::Entry;
+use crate::supernodal::Plan;
 use faer::sparse::linalg::cholesky::SymbolicCholesky;
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMat};
 

@@ -77,11 +77,18 @@ pub fn factorise(
 }
 
 /// Plan of the own supernodal factorisation when it is chosen.
-pub fn plan_for(symbolic: &SymbolicCholesky<usize>, lower: SymbolicSparseColMatRef<'_, usize>) -> Option<Arc<Plan>> {
+pub fn plan_for(
+    symbolic: &SymbolicCholesky<usize>,
+    lower: SymbolicSparseColMatRef<'_, usize>,
+) -> Option<Arc<Plan>> {
     if !accel::own_factorisation() {
         return None;
     }
-    Plan::new(symbolic, lower).map(Arc::new)
+    let plan = Plan::new(symbolic, lower)?;
+    if accel::device().is_some() && !plan.worth_a_card() && !accel::processor_only() {
+        return None;
+    }
+    Some(Arc::new(plan))
 }
 
 /// Numeric factorisation: with the plan by the own supernodal code and
@@ -96,7 +103,7 @@ pub fn numeric(
         return Factors::new(symbolic, matrix);
     };
     let values = matrix.val();
-    let device = accel::device();
+    let device = accel::device().filter(|_| plan.worth_a_card());
     let single = device.is_some() && accel::single();
     let (numeric, inexact) = match plan.factorise(values, device, single) {
         Ok(numeric) => (numeric, single),
@@ -118,7 +125,13 @@ pub fn numeric(
 fn owned(matrix: SparseColMatRef<'_, usize, f64>) -> SparseColMat<usize, f64> {
     let shape = matrix.symbolic();
     let size = shape.ncols();
-    let places = SymbolicSparseColMat::new_checked(size, size, shape.col_ptr().to_vec(), None, shape.row_idx().to_vec());
+    let places = SymbolicSparseColMat::new_checked(
+        size,
+        size,
+        shape.col_ptr().to_vec(),
+        None,
+        shape.row_idx().to_vec(),
+    );
     SparseColMat::new(places, matrix.val().to_vec())
 }
 

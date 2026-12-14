@@ -52,6 +52,7 @@
 
 #![allow(clippy::needless_range_loop)]
 
+pub mod accel;
 mod analysis;
 mod areas;
 mod assemble;
@@ -60,7 +61,6 @@ mod beam_entries;
 pub mod ccx;
 mod contact;
 mod contact_blend;
-pub mod accel;
 pub mod element;
 mod error;
 pub mod factors;
@@ -84,8 +84,8 @@ mod rounds;
 mod solve;
 mod spread;
 mod staged;
-pub mod supernodal;
 mod steps;
+pub mod supernodal;
 mod trace;
 mod update;
 mod validate;

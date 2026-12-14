@@ -18,13 +18,15 @@
 use std::time::Instant;
 
 use faer::dyn_stack::{MemBuffer, MemStack};
-use faer::linalg::cholesky::llt::factor::{cholesky_in_place, cholesky_in_place_scratch, LltRegularization};
-use faer::linalg::matmul::triangular::{self, BlockStructure};
+use faer::linalg::cholesky::llt::factor::{
+    cholesky_in_place, cholesky_in_place_scratch, LltRegularization,
+};
 use faer::linalg::matmul::matmul;
+use faer::linalg::matmul::triangular::{self, BlockStructure};
 use faer::linalg::triangular_solve::solve_lower_triangular_in_place;
+use faer::prelude::*;
 use faer::sparse::linalg::cholesky::{SymbolicCholesky, SymbolicCholeskyRaw};
 use faer::sparse::SymbolicSparseColMatRef;
-use faer::prelude::*;
 use faer::{get_global_parallelism, Accum, MatMut, MatRef, Par};
 
 use crate::accel::Device;
@@ -33,6 +35,9 @@ use crate::update::scatter;
 
 /// Supernodes with at least this many flops go to the card.
 const DEVICE_FLOPS: f64 = 2e8;
+
+/// A card pays off when its supernodes hold at least this many flops.
+const CARD_WORTH: f64 = 1e12;
 
 /// Supernodes with at least this many flops use all threads.
 const PARALLEL_FLOPS: f64 = 1e6;
@@ -57,7 +62,10 @@ pub struct Plan {
 impl Plan {
     /// Plan for the lower triangle `lower` of the matrix whose symbolic
     /// factorisation is `symbolic`; `None` for a simplicial one.
-    pub fn new(symbolic: &SymbolicCholesky<usize>, lower: SymbolicSparseColMatRef<'_, usize>) -> Option<Plan> {
+    pub fn new(
+        symbolic: &SymbolicCholesky<usize>,
+        lower: SymbolicSparseColMatRef<'_, usize>,
+    ) -> Option<Plan> {
         let SymbolicCholeskyRaw::Supernodal(nodes) = symbolic.raw() else {
             return None;
         };
@@ -76,7 +84,14 @@ impl Plan {
             rows_at.push(rows.len());
             owner[begin[node]..begin[node + 1]].fill(node as u32);
         }
-        let mut plan = Plan { begin, rows_at, rows, values_at, owner, map: Vec::new() };
+        let mut plan = Plan {
+            begin,
+            rows_at,
+            rows,
+            values_at,
+            owner,
+            map: Vec::new(),
+        };
         let inverse: Vec<usize> = match symbolic.perm() {
             Some(perm) => perm.arrays().1.to_vec(),
             None => (0..lower.ncols()).collect(),
@@ -103,14 +118,33 @@ impl Plan {
         self.values_at[node] + (column - first) * self.height(node) + local
     }
 
+    /// True when the supernodes large enough for a card hold enough work
+    /// to make up for the copies.
+    pub fn worth_a_card(&self) -> bool {
+        let flops: f64 = (0..self.begin.len() - 1)
+            .map(|node| {
+                let width = (self.begin[node + 1] - self.begin[node]) as f64;
+                let below = self.height(node) as f64 - width;
+                width * width * (width / 3.0 + below) + below * below * width
+            })
+            .filter(|&flops| flops >= DEVICE_FLOPS)
+            .sum();
+        flops >= CARD_WORTH
+    }
+
     pub(crate) fn height(&self, node: usize) -> usize {
         self.begin[node + 1] - self.begin[node] + self.rows_at[node + 1] - self.rows_at[node]
     }
 
     /// Values of the factor of the matrix with the values `values` at the
     /// places of the plan's lower triangle; with `single` the card computes
-/// its supernodes in single precision.
-    pub fn factorise(&self, values: &[f64], device: Option<&Device>, single: bool) -> Result<Vec<f64>, Error> {
+    /// its supernodes in single precision.
+    pub fn factorise(
+        &self,
+        values: &[f64],
+        device: Option<&Device>,
+        single: bool,
+    ) -> Result<Vec<f64>, Error> {
         let mut factor = vec![0.0; *self.values_at.last().unwrap_or(&0)];
         for (&place, &value) in self.map.iter().zip(values) {
             factor[place] += value;
@@ -124,7 +158,8 @@ impl Plan {
             let below = height - width;
             let (_, tail) = factor.split_at_mut(self.values_at[node]);
             let (block, later) = tail.split_at_mut(height * width);
-            let flops = (width * width) as f64 * (width as f64 / 3.0 + below as f64) + (below * below * width) as f64;
+            let flops = (width * width) as f64 * (width as f64 / 3.0 + below as f64)
+                + (below * below * width) as f64;
             let clock = Instant::now();
             let mut update = |first: usize, end: usize, panel: &[f64]| {
                 let clock = Instant::now();
@@ -153,16 +188,32 @@ impl Plan {
     }
 }
 
-fn processor(block: &mut [f64], height: usize, width: usize, flops: f64, update: &mut dyn FnMut(usize, usize, &[f64])) -> Result<(), Error> {
-    let par = if flops >= PARALLEL_FLOPS { get_global_parallelism() } else { Par::Seq };
+fn processor(
+    block: &mut [f64],
+    height: usize,
+    width: usize,
+    flops: f64,
+    update: &mut dyn FnMut(usize, usize, &[f64]),
+) -> Result<(), Error> {
+    let par = if flops >= PARALLEL_FLOPS {
+        get_global_parallelism()
+    } else {
+        Par::Seq
+    };
     let below = height - width;
     let mut whole = MatMut::from_column_major_slice_mut(block, height, width);
     let (mut top, mut bottom) = whole.rb_mut().split_at_row_mut(width);
     let scratch = cholesky_in_place_scratch::<f64>(width, par, Default::default());
     let mut buffer = MemBuffer::try_new(scratch).map_err(|_| Error::NotHeld)?;
     let regularization = LltRegularization::default();
-    cholesky_in_place(top.rb_mut(), regularization, par, MemStack::new(&mut buffer), Default::default())
-        .map_err(|_| Error::NotHeld)?;
+    cholesky_in_place(
+        top.rb_mut(),
+        regularization,
+        par,
+        MemStack::new(&mut buffer),
+        Default::default(),
+    )
+    .map_err(|_| Error::NotHeld)?;
     if below == 0 {
         return Ok(());
     }
@@ -190,7 +241,14 @@ fn processor(block: &mut [f64], height: usize, width: usize, flops: f64, update:
             1.0,
             par,
         );
-        matmul(rest, Accum::Replace, lower.subrows(end, below - end), right, 1.0, par);
+        matmul(
+            rest,
+            Accum::Replace,
+            lower.subrows(end, below - end),
+            right,
+            1.0,
+            par,
+        );
         update(first, end, values);
         first = end;
     }

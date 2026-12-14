@@ -12,7 +12,8 @@
 //! cuBLAS and cuSOLVER for NVIDIA cards. Nothing of them is needed to
 //! build or to start the program; without them the processor does all
 //! the work. The environment variable `FEM_CONTACT_ACCEL` chooses: `auto`
-//! (the default) tries HIP and then CUDA, `hip` or `cuda` only that one,
+//! (the default) tries HIP and then CUDA and uses a card only for
+//! systems whose large supernodes hold enough work, `hip` or `cuda` only that one,
 //! `cpu` uses the own supernodal factorisation without a card and `off`
 //! leaves the factorisation to `faer`.
 
@@ -44,14 +45,36 @@ pub trait Kernels: Send + Sync {
     fn trsm(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool;
     /// `C := A * B^T` with `A` (`m` x `k`), `B` (`n` x `k`) and `C` (`m` x `n`).
     #[allow(clippy::too_many_arguments)]
-    fn gemm(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool;
+    fn gemm(
+        &self,
+        m: usize,
+        n: usize,
+        k: usize,
+        a: Ptr,
+        lda: usize,
+        b: Ptr,
+        ldb: usize,
+        c: Ptr,
+        ldc: usize,
+    ) -> bool;
     /// `potrf` in single precision.
     fn potrf32(&self, n: usize, a: Ptr, lda: usize) -> bool;
     /// `trsm` in single precision.
     fn trsm32(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool;
     /// `gemm` in single precision.
     #[allow(clippy::too_many_arguments)]
-    fn gemm32(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool;
+    fn gemm32(
+        &self,
+        m: usize,
+        n: usize,
+        k: usize,
+        a: Ptr,
+        lda: usize,
+        b: Ptr,
+        ldb: usize,
+        c: Ptr,
+        ldc: usize,
+    ) -> bool;
 }
 
 /// Device buffers that grow with the largest supernode.
@@ -81,8 +104,15 @@ pub const PANEL_COLUMNS: usize = 2048;
 impl Device {
     fn new(name: String, kernels: Box<dyn Kernels>) -> Device {
         let none = (std::ptr::null_mut(), 0);
-        let buffers = Mutex::new(Buffers { block: none, panel: none });
-        Device { name, kernels, buffers }
+        let buffers = Mutex::new(Buffers {
+            block: none,
+            panel: none,
+        });
+        Device {
+            name,
+            kernels,
+            buffers,
+        }
     }
 
     /// Name of the library family and the card.
@@ -109,8 +139,18 @@ impl Device {
     /// column's row down, column-major. With `single` the card computes in
     /// single precision. False when a call fails or a pivot is not
     /// positive; `block` then keeps an undefined state.
-    pub fn supernode(&self, block: &mut [f64], rows: usize, cols: usize, single: bool, update: &mut dyn FnMut(usize, usize, &[f64])) -> bool {
-        let mut buffers = self.buffers.lock().unwrap_or_else(|poison| poison.into_inner());
+    pub fn supernode(
+        &self,
+        block: &mut [f64],
+        rows: usize,
+        cols: usize,
+        single: bool,
+        update: &mut dyn FnMut(usize, usize, &[f64]),
+    ) -> bool {
+        let mut buffers = self
+            .buffers
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let size = if single { 4 } else { 8 };
         let bytes = block.len() * size;
         let Some(a) = self.reserve(&mut buffers.block, bytes) else {
@@ -143,7 +183,11 @@ impl Device {
             return false;
         };
         let mut host = vec![0.0f64; below * width];
-        let mut narrow = if single { vec![0.0f32; below * width] } else { Vec::new() };
+        let mut narrow = if single {
+            vec![0.0f32; below * width]
+        } else {
+            Vec::new()
+        };
         let mut first = 0;
         while first < below {
             let end = (first + width).min(below);
@@ -175,7 +219,9 @@ static DEVICE: OnceLock<Option<Device>> = OnceLock::new();
 static OWN: OnceLock<bool> = OnceLock::new();
 
 fn choice() -> String {
-    std::env::var("FEM_CONTACT_ACCEL").unwrap_or_else(|_| "auto".into()).to_ascii_lowercase()
+    std::env::var("FEM_CONTACT_ACCEL")
+        .unwrap_or_else(|_| "auto".into())
+        .to_ascii_lowercase()
 }
 
 #[cfg(feature = "accel")]
@@ -213,6 +259,11 @@ pub fn device() -> Option<&'static Device> {
 /// refine the result. `FEM_CONTACT_ACCEL_DOUBLE` keeps double precision.
 pub fn single() -> bool {
     std::env::var_os("FEM_CONTACT_ACCEL_DOUBLE").is_none()
+}
+
+/// True when the own supernodal factorisation runs without a card.
+pub fn processor_only() -> bool {
+    choice() == "cpu"
 }
 
 /// True when the own supernodal factorisation runs, with or without card.

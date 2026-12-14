@@ -23,8 +23,19 @@ const HIP: &[&str] = &[
     "amdhip64_7.dll",
     "amdhip64_6.dll",
 ];
-const BLAS: &[&str] = &["librocblas.so", "librocblas.so.5", "librocblas.so.4", "/opt/rocm/lib/librocblas.so", "rocblas.dll"];
-const SOLVER: &[&str] = &["librocsolver.so", "librocsolver.so.0", "/opt/rocm/lib/librocsolver.so", "rocsolver.dll"];
+const BLAS: &[&str] = &[
+    "librocblas.so",
+    "librocblas.so.5",
+    "librocblas.so.4",
+    "/opt/rocm/lib/librocblas.so",
+    "rocblas.dll",
+];
+const SOLVER: &[&str] = &[
+    "librocsolver.so",
+    "librocsolver.so.0",
+    "/opt/rocm/lib/librocsolver.so",
+    "rocsolver.dll",
+];
 
 /// Variables that name the folder of an installed ROCm or HIP SDK.
 const HOMES: &[&str] = &["HIP_PATH", "ROCM_PATH"];
@@ -36,12 +47,66 @@ const LOWER: i32 = 122;
 const NON_UNIT: i32 = 131;
 const RIGHT: i32 = 142;
 
-type Trsm32 = unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, i32, *const f32, Ptr, i32, Ptr, i32) -> i32;
-type Gemm32 =
-    unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, *const f32, Ptr, i32, Ptr, i32, *const f32, Ptr, i32) -> i32;
-type Trsm = unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, i32, *const f64, Ptr, i32, Ptr, i32) -> i32;
-type Gemm =
-    unsafe extern "C" fn(Handle, i32, i32, i32, i32, i32, *const f64, Ptr, i32, Ptr, i32, *const f64, Ptr, i32) -> i32;
+type Trsm32 = unsafe extern "C" fn(
+    Handle,
+    i32,
+    i32,
+    i32,
+    i32,
+    i32,
+    i32,
+    *const f32,
+    Ptr,
+    i32,
+    Ptr,
+    i32,
+) -> i32;
+type Gemm32 = unsafe extern "C" fn(
+    Handle,
+    i32,
+    i32,
+    i32,
+    i32,
+    i32,
+    *const f32,
+    Ptr,
+    i32,
+    Ptr,
+    i32,
+    *const f32,
+    Ptr,
+    i32,
+) -> i32;
+type Trsm = unsafe extern "C" fn(
+    Handle,
+    i32,
+    i32,
+    i32,
+    i32,
+    i32,
+    i32,
+    *const f64,
+    Ptr,
+    i32,
+    Ptr,
+    i32,
+) -> i32;
+type Gemm = unsafe extern "C" fn(
+    Handle,
+    i32,
+    i32,
+    i32,
+    i32,
+    i32,
+    *const f64,
+    Ptr,
+    i32,
+    Ptr,
+    i32,
+    *const f64,
+    Ptr,
+    i32,
+) -> i32;
 
 struct Hip {
     malloc: unsafe extern "C" fn(*mut Ptr, usize) -> i32,
@@ -68,10 +133,16 @@ pub(super) fn first(names: &[&str], homes: &[&str]) -> Option<Library> {
     let mut places: Vec<std::path::PathBuf> = names.iter().map(Into::into).collect();
     for home in homes.iter().filter_map(std::env::var_os) {
         for part in ["bin", "lib", "lib64"] {
-            places.extend(names.iter().map(|name| std::path::Path::new(&home).join(part).join(name)));
+            places.extend(
+                names
+                    .iter()
+                    .map(|name| std::path::Path::new(&home).join(part).join(name)),
+            );
         }
     }
-    places.iter().find_map(|place| unsafe { Library::new(place) }.ok())
+    places
+        .iter()
+        .find_map(|place| unsafe { Library::new(place) }.ok())
 }
 
 macro_rules! symbol {
@@ -89,13 +160,16 @@ pub(super) fn open() -> Option<Device> {
     if unsafe { count(&mut cards) } != 0 || cards < 1 {
         return None;
     }
-    let create: unsafe extern "C" fn(*mut Handle) -> i32 = symbol!(blas, b"rocblas_create_handle\0");
+    let create: unsafe extern "C" fn(*mut Handle) -> i32 =
+        symbol!(blas, b"rocblas_create_handle\0");
     let mut handle: Handle = std::ptr::null_mut();
     if unsafe { create(&mut handle) } != 0 {
         return None;
     }
     let mut name = String::from("HIP");
-    if let Ok(props) = unsafe { hip.get::<unsafe extern "C" fn(*mut u8, i32, i32) -> i32>(b"hipDeviceGetName\0") } {
+    if let Ok(props) =
+        unsafe { hip.get::<unsafe extern "C" fn(*mut u8, i32, i32) -> i32>(b"hipDeviceGetName\0") }
+    {
         let mut text = [0u8; 256];
         if unsafe { props(text.as_mut_ptr(), 255, 0) } == 0 {
             if let Ok(card) = CStr::from_bytes_until_nul(&text) {
@@ -140,7 +214,16 @@ impl Kernels for Hip {
     }
 
     fn potrf(&self, n: usize, a: Ptr, lda: usize) -> bool {
-        let status = unsafe { (self.potrf)(self.handle, LOWER, n as i32, a, lda as i32, self.info.cast()) };
+        let status = unsafe {
+            (self.potrf)(
+                self.handle,
+                LOWER,
+                n as i32,
+                a,
+                lda as i32,
+                self.info.cast(),
+            )
+        };
         let mut info = 0i32;
         status == 0 && self.download((&mut info as *mut i32).cast(), self.info, 4) && info == 0
     }
@@ -148,17 +231,69 @@ impl Kernels for Hip {
     fn trsm(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
         let one = 1.0f64;
         let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
-        unsafe { (self.trsm)(self.handle, RIGHT, LOWER, TRANSPOSE, NON_UNIT, m, n, &one, l, ldl, b, ldb) == 0 }
+        unsafe {
+            (self.trsm)(
+                self.handle,
+                RIGHT,
+                LOWER,
+                TRANSPOSE,
+                NON_UNIT,
+                m,
+                n,
+                &one,
+                l,
+                ldl,
+                b,
+                ldb,
+            ) == 0
+        }
     }
 
-    fn gemm(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool {
+    fn gemm(
+        &self,
+        m: usize,
+        n: usize,
+        k: usize,
+        a: Ptr,
+        lda: usize,
+        b: Ptr,
+        ldb: usize,
+        c: Ptr,
+        ldc: usize,
+    ) -> bool {
         let (one, zero) = (1.0f64, 0.0f64);
         let (m, n, k) = (m as i32, n as i32, k as i32);
         let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
-        unsafe { (self.gemm)(self.handle, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
+        unsafe {
+            (self.gemm)(
+                self.handle,
+                NONE,
+                TRANSPOSE,
+                m,
+                n,
+                k,
+                &one,
+                a,
+                lda,
+                b,
+                ldb,
+                &zero,
+                c,
+                ldc,
+            ) == 0
+        }
     }
     fn potrf32(&self, n: usize, a: Ptr, lda: usize) -> bool {
-        let status = unsafe { (self.potrf32)(self.handle, LOWER, n as i32, a, lda as i32, self.info.cast()) };
+        let status = unsafe {
+            (self.potrf32)(
+                self.handle,
+                LOWER,
+                n as i32,
+                a,
+                lda as i32,
+                self.info.cast(),
+            )
+        };
         let mut info = 0i32;
         status == 0 && self.download((&mut info as *mut i32).cast(), self.info, 4) && info == 0
     }
@@ -166,13 +301,56 @@ impl Kernels for Hip {
     fn trsm32(&self, m: usize, n: usize, l: Ptr, ldl: usize, b: Ptr, ldb: usize) -> bool {
         let one = 1.0f32;
         let (m, n, ldl, ldb) = (m as i32, n as i32, ldl as i32, ldb as i32);
-        unsafe { (self.trsm32)(self.handle, RIGHT, LOWER, TRANSPOSE, NON_UNIT, m, n, &one, l, ldl, b, ldb) == 0 }
+        unsafe {
+            (self.trsm32)(
+                self.handle,
+                RIGHT,
+                LOWER,
+                TRANSPOSE,
+                NON_UNIT,
+                m,
+                n,
+                &one,
+                l,
+                ldl,
+                b,
+                ldb,
+            ) == 0
+        }
     }
 
-    fn gemm32(&self, m: usize, n: usize, k: usize, a: Ptr, lda: usize, b: Ptr, ldb: usize, c: Ptr, ldc: usize) -> bool {
+    fn gemm32(
+        &self,
+        m: usize,
+        n: usize,
+        k: usize,
+        a: Ptr,
+        lda: usize,
+        b: Ptr,
+        ldb: usize,
+        c: Ptr,
+        ldc: usize,
+    ) -> bool {
         let (one, zero) = (1.0f32, 0.0f32);
         let (m, n, k) = (m as i32, n as i32, k as i32);
         let (lda, ldb, ldc) = (lda as i32, ldb as i32, ldc as i32);
-        unsafe { (self.gemm32)(self.handle, NONE, TRANSPOSE, m, n, k, &one, a, lda, b, ldb, &zero, c, ldc) == 0 }
+        unsafe {
+            (self.gemm32)(
+                self.handle,
+                NONE,
+                TRANSPOSE,
+                m,
+                n,
+                k,
+                &one,
+                a,
+                lda,
+                b,
+                ldb,
+                &zero,
+                c,
+                ldc,
+            ) == 0
+        }
     }
 }

@@ -62,7 +62,12 @@ fn own_supernodal_factor_solves_like_faer() {
     let (mut a, mut b) = (right.clone(), right.clone());
     theirs.solve_in_place(a.as_mut());
     ours.solve_in_place(b.as_mut());
-    let worst = (0..size).map(|row| (a[(row, 0)] - b[(row, 0)]).abs()).fold(0.0, f64::max);
+    let worst = (0..size)
+        .map(|row| (a[(row, 0)] - b[(row, 0)]).abs())
+        .fold(0.0, f64::max);
     let scale = (0..size).map(|row| a[(row, 0)].abs()).fold(0.0, f64::max);
-    assert!(worst <= 1e-10 * scale, "solutions differ by {worst:e} of {scale:e}");
+    assert!(
+        worst <= 1e-10 * scale,
+        "solutions differ by {worst:e} of {scale:e}"
+    );
 }
