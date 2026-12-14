@@ -23,8 +23,8 @@ use crate::accel;
 /// Most refinement steps.
 const STEPS: usize = 12;
 
-/// Residual against the right-hand side at which the steps end.
-const ENOUGH: f64 = 1e-10;
+/// Residual against the right-hand side at which a full solve ends.
+pub const FULL: f64 = 1e-10;
 
 /// Columns per task of a parallel product.
 const CHUNK: usize = 4096;
@@ -90,56 +90,70 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-/// Solves every column of `right` by conjugate gradients on `lower`,
-/// preconditioned with the inexact factor behind `substitute`.
+/// Improves `solution` of `A x = given` by conjugate gradients on
+/// `lower`, preconditioned with the inexact factor behind `precondition`,
+/// until the residual is at most `goal` times the largest given value.
+/// Returns the steps taken.
+pub fn improve(
+    lower: &SparseColMat<usize, f64>,
+    given: &[f64],
+    solution: &mut [f64],
+    precondition: &dyn Fn(&mut Vec<f64>),
+    goal: f64,
+) -> usize {
+    let size = given.len();
+    let scale = largest(given).max(f64::MIN_POSITIVE);
+    let mut residual = vec![0.0; size];
+    product(lower, solution, &mut residual);
+    for (left, &wanted) in residual.iter_mut().zip(given) {
+        *left = wanted - *left;
+    }
+    let mut direction = residual.clone();
+    precondition(&mut direction);
+    let mut rho = dot(&residual, &direction);
+    let mut image = vec![0.0; size];
+    let mut steps = 0;
+    while steps < STEPS && largest(&residual) > goal * scale && rho > 0.0 {
+        product(lower, &direction, &mut image);
+        let alpha = rho / dot(&direction, &image);
+        for row in 0..size {
+            solution[row] += alpha * direction[row];
+            residual[row] -= alpha * image[row];
+        }
+        let mut search = residual.clone();
+        precondition(&mut search);
+        let next = dot(&residual, &search);
+        let beta = next / rho;
+        rho = next;
+        for row in 0..size {
+            direction[row] = search[row] + beta * direction[row];
+        }
+        steps += 1;
+    }
+    if std::env::var_os("FEM_CONTACT_TRACE").is_some() {
+        eprintln!("fem-contact: refinement steps {steps} to {goal:.0e}");
+    }
+    steps
+}
+
+/// Solves every column of `right` to the residual `goal`, starting from
+/// the substitution with the inexact factor.
 pub fn solve(
     lower: &SparseColMat<usize, f64>,
     right: MatMut<'_, f64>,
     substitute: &dyn Fn(MatMut<'_, f64>),
+    goal: f64,
 ) {
     let mut right = right;
     let size = right.nrows();
     let precondition =
         |values: &mut Vec<f64>| substitute(MatMut::from_column_major_slice_mut(values, size, 1));
-    let mut steps = 0;
     for column in 0..right.ncols() {
         let given: Vec<f64> = (0..size).map(|row| right[(row, column)]).collect();
-        let scale = largest(&given).max(f64::MIN_POSITIVE);
         let mut solution = given.clone();
         precondition(&mut solution);
-        let mut residual = vec![0.0; size];
-        product(lower, &solution, &mut residual);
-        for (left, &wanted) in residual.iter_mut().zip(&given) {
-            *left = wanted - *left;
-        }
-        let mut direction = residual.clone();
-        precondition(&mut direction);
-        let mut rho = dot(&residual, &direction);
-        let mut image = vec![0.0; size];
-        for _ in 0..STEPS {
-            if largest(&residual) <= ENOUGH * scale || rho <= 0.0 {
-                break;
-            }
-            product(lower, &direction, &mut image);
-            let alpha = rho / dot(&direction, &image);
-            for row in 0..size {
-                solution[row] += alpha * direction[row];
-                residual[row] -= alpha * image[row];
-            }
-            let mut search = residual.clone();
-            precondition(&mut search);
-            let next = dot(&residual, &search);
-            let beta = next / rho;
-            rho = next;
-            for row in 0..size {
-                direction[row] = search[row] + beta * direction[row];
-            }
-            steps += 1;
-        }
+        improve(lower, &given, &mut solution, &precondition, goal);
         let solved = MatRef::from_column_major_slice(&solution, size, 1);
         right.rb_mut().col_mut(column).copy_from(solved.col(0));
-    }
-    if std::env::var_os("FEM_CONTACT_TRACE").is_some() {
-        eprintln!("fem-contact: refinement steps {steps}");
     }
 }

@@ -239,6 +239,7 @@ impl Contact<'_> {
                 settled,
             };
             if rounds.judge(&view)? == Verdict::End {
+                let run = base.finish(run, self.limits)?;
                 return Ok(Settled {
                     run,
                     rounds: round,

@@ -175,10 +175,35 @@ impl Factors {
 
     /// Replaces the right-hand sides by the solutions.
     pub fn solve_in_place(&self, right: MatMut<'_, f64>) {
+        self.solve_to(right, refine::FULL);
+    }
+
+    /// Replaces the right-hand sides by solutions whose residual is at
+    /// most `goal` times the largest right-hand value; exact factors
+    /// reach full accuracy in any case.
+    pub fn solve_to(&self, right: MatMut<'_, f64>, goal: f64) {
         match &self.exact {
-            Some(lower) => refine::solve(lower, right, &|column| self.substitute(column)),
+            Some(lower) => refine::solve(lower, right, &|column| self.substitute(column), goal),
             None => self.substitute(right),
         }
+    }
+
+    /// True when the factor is inexact and solves refine.
+    pub fn inexact(&self) -> bool {
+        self.exact.is_some()
+    }
+
+    /// Brings `solution` of the system with the right-hand side `given` to
+    /// full accuracy; nothing to do for exact factors.
+    pub fn finish(&self, given: &[f64], solution: &mut [f64]) {
+        let Some(lower) = &self.exact else {
+            return;
+        };
+        let size = given.len();
+        let precondition = |values: &mut Vec<f64>| {
+            self.substitute(MatMut::from_column_major_slice_mut(values, size, 1))
+        };
+        refine::improve(lower, given, solution, &precondition, refine::FULL);
     }
 
     fn substitute(&self, right: MatMut<'_, f64>) {

@@ -21,10 +21,24 @@ use crate::model::Limits;
 use crate::numbering::NONE;
 use crate::staged::{Base, Entry, Run};
 
-fn substitute(factors: &Factors, right: &[f64]) -> Vec<f64> {
+/// Residual of a round against the limit of the run; the rounds before
+/// the last solve only this far.
+const ROUGH: f64 = 0.1;
+
+fn substitute(factors: &Factors, right: &[f64], goal: f64) -> Vec<f64> {
     let mut solved = Mat::<f64>::from_fn(right.len(), 1, |row, _| right[row]);
-    factors.solve_in_place(solved.as_mut());
+    factors.solve_to(solved.as_mut(), goal);
     (0..right.len()).map(|row| solved[(row, 0)]).collect()
+}
+
+/// A round solved short of full accuracy, kept so that the last round can
+/// be finished without a new factorisation.
+#[derive(Debug, Clone)]
+pub struct Pending {
+    factors: Factors,
+    added: Vec<Entry>,
+    forces: Vec<f64>,
+    solved: Vec<f64>,
 }
 
 fn largest(values: &[f64]) -> f64 {
@@ -50,13 +64,43 @@ impl Base {
             None => self.factorise_listed(added)?,
         };
         let factor_seconds = started.elapsed().as_secs_f64();
-        let solved = substitute(&factors, forces);
+        let goal = ROUGH * limits.residual;
+        let solved = substitute(&factors, forces, goal);
         crate::trace::line(|| {
             let seconds = crate::trace::since(started) - factor_seconds;
             format!("factorised in {factor_seconds:.3} s, substituted in {seconds:.3} s")
         });
         self.checked(added, forces, &solved, limits)?;
-        Ok(self.spread(&solved, factor_seconds))
+        let mut run = self.spread(&solved, factor_seconds);
+        if factors.inexact() {
+            let (added, forces) = (added.to_vec(), forces.to_vec());
+            run.pending = Some(Box::new(Pending {
+                factors,
+                added,
+                forces,
+                solved,
+            }));
+        }
+        Ok(run)
+    }
+
+    /// Brings a round solved short of full accuracy to full accuracy with
+    /// the factor it kept.
+    pub fn finish(&self, run: Run, limits: &Limits) -> Result<Run, Error> {
+        let Some(pending) = run.pending else {
+            return Ok(run);
+        };
+        let Pending {
+            factors,
+            added,
+            forces,
+            mut solved,
+        } = *pending;
+        let started = Instant::now();
+        factors.finish(&forces, &mut solved);
+        crate::trace::line(|| format!("finished in {:.3} s", crate::trace::since(started)));
+        self.checked(&added, &forces, &solved, limits)?;
+        Ok(self.spread(&solved, run.factor_seconds))
     }
 
     /// Ends with the residual error unless the solution satisfies the
@@ -111,6 +155,7 @@ impl Base {
             moves: numbering.terms.iter().map(node).collect(),
             references: (0..count).map(reference).collect(),
             factor_seconds,
+            pending: None,
         }
     }
 }
