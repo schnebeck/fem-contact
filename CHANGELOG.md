@@ -3,6 +3,13 @@
 All notable changes of `fem-contact`, newest first. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.2
+
+- **Search record:** `accel::search_record` lists every library tried for a card with the loader's answer, the
+  driver and runtime versions, failing calls with their status, and the name and memory of the card taken.
+  `FEM_CONTACT_TRACE` prints the lines as well.
+- **CUDA card name:** the name of an NVIDIA card comes from the driver library (`nvcuda.dll`, `libcuda.so.1`).
+
 ## 0.6.1
 
 - **CUDA on Linux:** besides the system search and `CUDA_PATH`/`CUDA_HOME`, the libraries of an NVIDIA card are

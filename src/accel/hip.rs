@@ -11,6 +11,7 @@ use std::ffi::{c_void, CStr};
 
 use libloading::Library;
 
+use super::search::{checked, first, memory, note, symbol, version};
 use super::{Device, Kernels, Ptr};
 
 pub(super) type Handle = *mut c_void;
@@ -127,56 +128,31 @@ pub(super) struct Hip {
 unsafe impl Send for Hip {}
 unsafe impl Sync for Hip {}
 
-/// Opens the first library of `names` found by the system search or in
-/// `bin`, `lib` or `lib64` below the folder named by one of `homes`.
-pub(super) fn first(names: &[&str], homes: &[&str]) -> Option<Library> {
-    let mut places: Vec<std::path::PathBuf> = names.iter().map(Into::into).collect();
-    for home in homes.iter().filter_map(std::env::var_os) {
-        for part in ["bin", "lib", "lib64"] {
-            places.extend(
-                names
-                    .iter()
-                    .map(|name| std::path::Path::new(&home).join(part).join(name)),
-            );
-        }
-    }
-    places
-        .iter()
-        .find_map(|place| unsafe { Library::new(place) }.ok())
-}
-
-macro_rules! symbol {
-    ($library:expr, $name:literal) => {
-        *unsafe { $library.get($name) }.ok()?
-    };
-}
-
 pub(super) fn open() -> Option<Device> {
     let hip = first(HIP, HOMES)?;
     let blas = first(BLAS, HOMES)?;
     let solver = first(SOLVER, HOMES)?;
+    version(&hip, b"hipDriverGetVersion\0", "HIP driver version");
+    version(&hip, b"hipRuntimeGetVersion\0", "HIP runtime version");
     let count: unsafe extern "C" fn(*mut i32) -> i32 = symbol!(hip, b"hipGetDeviceCount\0");
     let mut cards = 0;
-    if unsafe { count(&mut cards) } != 0 || cards < 1 {
+    if !checked("hipGetDeviceCount", unsafe { count(&mut cards) }) {
+        return None;
+    }
+    note(format!("HIP cards {cards}"));
+    if cards < 1 {
         return None;
     }
     let create: unsafe extern "C" fn(*mut Handle) -> i32 =
         symbol!(blas, b"rocblas_create_handle\0");
     let mut handle: Handle = std::ptr::null_mut();
-    if unsafe { create(&mut handle) } != 0 {
+    if !checked("rocblas_create_handle", unsafe { create(&mut handle) }) {
         return None;
     }
-    let mut name = String::from("HIP");
-    if let Ok(props) =
-        unsafe { hip.get::<unsafe extern "C" fn(*mut u8, i32, i32) -> i32>(b"hipDeviceGetName\0") }
-    {
-        let mut text = [0u8; 256];
-        if unsafe { props(text.as_mut_ptr(), 255, 0) } == 0 {
-            if let Ok(card) = CStr::from_bytes_until_nul(&text) {
-                name = format!("HIP {}", card.to_string_lossy());
-            }
-        }
-    }
+    let name = format!("HIP {}", card_name(&hip).unwrap_or_default())
+        .trim()
+        .to_string();
+    memory(&hip, b"hipMemGetInfo\0");
     let mut kernels = Hip {
         malloc: symbol!(hip, b"hipMalloc\0"),
         free: symbol!(hip, b"hipFree\0"),
@@ -192,5 +168,18 @@ pub(super) fn open() -> Option<Device> {
         _libraries: [hip, blas, solver],
     };
     kernels.info = kernels.alloc(8)?;
+    note(format!("taken {name}"));
     Some(Device::new(name, Box::new(kernels)))
+}
+
+/// Name of the first card as HIP gives it.
+fn card_name(hip: &Library) -> Option<String> {
+    type Name = unsafe extern "C" fn(*mut u8, i32, i32) -> i32;
+    let call = unsafe { hip.get::<Name>(b"hipDeviceGetName\0") }.ok()?;
+    let mut text = [0u8; 256];
+    if unsafe { call(text.as_mut_ptr(), 255, 0) } != 0 {
+        return None;
+    }
+    let name = CStr::from_bytes_until_nul(&text).ok()?;
+    Some(name.to_string_lossy().into_owned())
 }

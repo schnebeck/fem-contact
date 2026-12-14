@@ -25,6 +25,8 @@ mod cuda_calls;
 mod hip;
 #[cfg(feature = "accel")]
 mod hip_calls;
+#[cfg(feature = "accel")]
+mod search;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -262,6 +264,16 @@ pub fn known() -> Option<Option<String>> {
     DEVICE
         .get()
         .map(|found| found.as_ref().map(|device| device.name().to_string()))
+}
+
+/// Lines of the search for a card: each library tried, each failing call,
+/// versions and memory of the card taken. Empty before the search and
+/// without the feature `accel`.
+pub fn search_record() -> Vec<String> {
+    #[cfg(feature = "accel")]
+    return search::record();
+    #[cfg(not(feature = "accel"))]
+    Vec::new()
 }
 
 /// Name of the card that the factorisation can use, whether it is

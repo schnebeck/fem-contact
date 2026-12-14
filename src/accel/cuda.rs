@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use libloading::Library;
 
-use super::hip::first;
+use super::search::{checked, first, memory, note, symbol, version};
 use super::{Device, Kernels, Ptr};
 
 pub(super) type Handle = *mut c_void;
@@ -141,19 +141,19 @@ pub(super) struct Cuda {
 unsafe impl Send for Cuda {}
 unsafe impl Sync for Cuda {}
 
-macro_rules! symbol {
-    ($library:expr, $name:literal) => {
-        *unsafe { $library.get($name) }.ok()?
-    };
-}
-
 pub(super) fn open() -> Option<Device> {
     let runtime = first(RUNTIME, HOMES)?;
     let blas = first(BLAS, HOMES)?;
     let solver = first(SOLVER, HOMES)?;
+    version(&runtime, b"cudaDriverGetVersion\0", "CUDA driver version");
+    version(&runtime, b"cudaRuntimeGetVersion\0", "CUDA runtime version");
     let count: unsafe extern "C" fn(*mut i32) -> i32 = symbol!(runtime, b"cudaGetDeviceCount\0");
     let mut cards = 0;
-    if unsafe { count(&mut cards) } != 0 || cards < 1 {
+    if !checked("cudaGetDeviceCount", unsafe { count(&mut cards) }) {
+        return None;
+    }
+    note(format!("CUDA cards {cards}"));
+    if cards < 1 {
         return None;
     }
     let blas_create: unsafe extern "C" fn(*mut Handle) -> i32 = symbol!(blas, b"cublasCreate_v2\0");
@@ -161,11 +161,17 @@ pub(super) fn open() -> Option<Device> {
         symbol!(solver, b"cusolverDnCreate\0");
     let (mut blas_handle, mut solver_handle): (Handle, Handle) =
         (std::ptr::null_mut(), std::ptr::null_mut());
-    if unsafe { blas_create(&mut blas_handle) } != 0
-        || unsafe { solver_create(&mut solver_handle) } != 0
+    if !checked("cublasCreate", unsafe { blas_create(&mut blas_handle) })
+        || !checked("cusolverDnCreate", unsafe {
+            solver_create(&mut solver_handle)
+        })
     {
         return None;
     }
+    let name = format!("CUDA {}", card_name().unwrap_or_default())
+        .trim()
+        .to_string();
+    memory(&runtime, b"cudaMemGetInfo\0");
     let mut kernels = Cuda {
         malloc: symbol!(runtime, b"cudaMalloc\0"),
         free: symbol!(runtime, b"cudaFree\0"),
@@ -185,5 +191,24 @@ pub(super) fn open() -> Option<Device> {
         _libraries: [runtime, blas, solver],
     };
     kernels.info = kernels.alloc(8)?;
-    Some(Device::new("CUDA".into(), Box::new(kernels)))
+    note(format!("taken {name}"));
+    Some(Device::new(name, Box::new(kernels)))
+}
+
+/// Name of the first card from the driver library, which every NVIDIA
+/// driver installs beside the runtime.
+fn card_name() -> Option<String> {
+    type Init = unsafe extern "C" fn(u32) -> i32;
+    type Name = unsafe extern "C" fn(*mut u8, i32, i32) -> i32;
+    let driver = ["nvcuda.dll", "libcuda.so.1", "libcuda.so"]
+        .iter()
+        .find_map(|name| unsafe { Library::new(name) }.ok())?;
+    let init = unsafe { driver.get::<Init>(b"cuInit\0") }.ok()?;
+    let call = unsafe { driver.get::<Name>(b"cuDeviceGetName\0") }.ok()?;
+    let mut text = [0u8; 256];
+    if unsafe { init(0) } != 0 || unsafe { call(text.as_mut_ptr(), 255, 0) } != 0 {
+        return None;
+    }
+    let name = std::ffi::CStr::from_bytes_until_nul(&text).ok()?;
+    Some(name.to_string_lossy().into_owned())
 }

@@ -207,6 +207,11 @@ dann auch den Treiber der Karte ausbremsen.
 Suche (`auto`, `hip`, `cuda`, `cpu` für die eigene Zerlegung ohne Karte, `off`); `FEM_CONTACT_CARD=0` und
 `FEM_CONTACT_PROCESSOR_SINGLE=1` setzen die Anfangswerte der Schalter.
 
+Warum eine Karte genommen wurde oder nicht, zeigt `accel::search_record`: jede versuchte Bibliothek mit der
+Antwort des Laders, die Versionen von Treiber und Laufzeit, fehlgeschlagene Aufrufe mit ihrem Status sowie Name und
+Speicher der Karte. Ein Programm kann diese Zeilen in einen Fehlerbericht übernehmen; mit `FEM_CONTACT_TRACE`
+erscheinen sie schon während der Suche.
+
 ## Dokumentation und Beispiele
 
 - [docs/howto.de.md](docs/howto.de.md): Modell aufbauen, Kontaktpaare, Balken und Vorspannung, Lastschritte,

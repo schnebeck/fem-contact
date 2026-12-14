@@ -196,6 +196,10 @@ card gains little, since the processor threads also disturb the card's driver.
 (`auto`, `hip`, `cuda`, `cpu` for the own factorisation without a card, `off`), `FEM_CONTACT_CARD=0` and
 `FEM_CONTACT_PROCESSOR_SINGLE=1` set the first values of the switches.
 
+`accel::search_record` tells why a card was taken or not: every library tried with the loader's answer, the
+versions of driver and runtime, failing calls with their status, the name and the memory of the card. A program
+can put these lines into a support report; `FEM_CONTACT_TRACE` prints them while the search runs.
+
 ## Documentation and examples
 
 - [docs/howto.md](docs/howto.md): building a model, contact pairs, beams and preload, load steps, reading results,
