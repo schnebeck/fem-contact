@@ -169,6 +169,32 @@ for step in &analysis.steps {
 
 `solve()` handles a model without contact and beams in a single factorisation.
 
+## Graphics card and single precision
+
+Large systems, from about a million unknowns on, spend most of their time in the numeric factorisation. With the
+feature `accel` (on by default) the library looks for the HIP libraries of an AMD card (ROCm on Linux, HIP SDK on
+Windows) or for CUDA, cuBLAS and cuSOLVER of an NVIDIA card when it starts, in the system search path and below
+`HIP_PATH`, `ROCM_PATH`, `CUDA_PATH` or `CUDA_HOME`. Nothing has to be installed to build or run it; without a card
+it computes on the processor as before.
+
+When a card is found, the large blocks of the factorisation run on it in single precision, and conjugate gradients
+on the matrix in double precision bring every solution back to full accuracy. The same refinement serves the
+option to compute those blocks in single precision on the processor, which pays on machines with few cores.
+
+| Threads | Processor (faer) | Single precision on the processor | Card |
+| --- | --- | --- | --- |
+| 2 | 791 s | 500 s | 274 s |
+| 4 | 449 s | 323 s | 235-253 s |
+| 8 | 283 s | 251-265 s | 264-297 s |
+
+The table holds a whole contact analysis of a bolted flange with 1.05 million unknowns and 14 rounds on a Ryzen
+with eight cores and a Radeon AI PRO R9700; the bolt forces agree in every printed digit. With many fast cores the
+card gains little, since the processor threads also disturb the card's driver.
+
+`accel::set_card` and `accel::set_processor_single` switch both at run time. `FEM_CONTACT_ACCEL` chooses the search
+(`auto`, `hip`, `cuda`, `cpu` for the own factorisation without a card, `off`), `FEM_CONTACT_CARD=0` and
+`FEM_CONTACT_PROCESSOR_SINGLE=1` set the first values of the switches.
+
 ## Documentation and examples
 
 - [docs/howto.md](docs/howto.md): building a model, contact pairs, beams and preload, load steps, reading results,

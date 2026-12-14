@@ -177,6 +177,34 @@ for step in &analysis.steps {
 
 Ein Modell ohne Kontakt und Balken rechnet `solve()` mit einer einzigen Faktorisierung.
 
+## Grafikkarte und einfache Genauigkeit
+
+Bei großen Systemen ab etwa einer Million Unbekannten kostet die numerische Zerlegung die meiste Zeit. Mit dem
+Feature `accel`, das standardmäßig aktiv ist, sucht die Bibliothek beim Start nach den HIP-Bibliotheken einer
+AMD-Karte (ROCm unter Linux, HIP SDK unter Windows) oder nach CUDA, cuBLAS und cuSOLVER einer NVIDIA-Karte. Sie
+schaut im Suchpfad des Systems und unter `HIP_PATH`, `ROCM_PATH`, `CUDA_PATH` oder `CUDA_HOME` nach. Zum Bauen und
+Ausführen muss nichts davon installiert sein; ohne Karte rechnet sie wie gewohnt auf dem Prozessor.
+
+Findet sie eine Karte, rechnet diese die großen Blöcke der Zerlegung in einfacher Genauigkeit. Ein CG-Verfahren auf
+der Matrix in doppelter Genauigkeit bringt danach jede Lösung wieder auf volle Genauigkeit. Dieselbe Nachrechnung
+erlaubt es, diese Blöcke auch auf dem Prozessor in einfacher Genauigkeit zu rechnen; das lohnt sich auf Rechnern
+mit wenigen Kernen.
+
+| Threads | Prozessor (faer) | Prozessor, einfache Genauigkeit | Grafikkarte |
+| --- | --- | --- | --- |
+| 2 | 791 s | 500 s | 274 s |
+| 4 | 449 s | 323 s | 235–253 s |
+| 8 | 283 s | 251–265 s | 264–297 s |
+
+Gemessen wurde eine ganze Kontaktrechnung eines verschraubten Flanschs mit 1,05 Millionen Unbekannten und 14
+Runden auf einem Ryzen mit acht Kernen und einer Radeon AI PRO R9700. Die Schraubenkräfte stimmen in allen
+ausgegebenen Stellen überein. Mit vielen schnellen Kernen bringt die Karte wenig, zumal die Threads des Prozessors
+dann auch den Treiber der Karte ausbremsen.
+
+`accel::set_card` und `accel::set_processor_single` schalten beides zur Laufzeit. `FEM_CONTACT_ACCEL` wählt die
+Suche (`auto`, `hip`, `cuda`, `cpu` für die eigene Zerlegung ohne Karte, `off`); `FEM_CONTACT_CARD=0` und
+`FEM_CONTACT_PROCESSOR_SINGLE=1` setzen die Anfangswerte der Schalter.
+
 ## Dokumentation und Beispiele
 
 - [docs/howto.de.md](docs/howto.de.md): Modell aufbauen, Kontaktpaare, Balken und Vorspannung, Lastschritte,

@@ -3,6 +3,23 @@
 All notable changes of `fem-contact`, newest first. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.0
+
+- **Graphics cards:** large systems can be factorised on an AMD card through HIP, rocBLAS and rocSOLVER or on an
+  NVIDIA card through CUDA, cuBLAS and cuSOLVER. The libraries are opened at run time; a build without them or a
+  machine without a card keeps working on the processor. The feature `accel` (default) holds this code.
+- **Own supernodal Cholesky:** the numeric factorisation follows faer's symbolic structure and value layout and
+  hands the large supernodes to the card or, on request, to the processor in single precision.
+- **Single precision with refinement:** a factor whose large blocks came from single precision preconditions
+  conjugate gradients on the matrix in double precision until the residual is below 1e-10 of the load; the
+  results match the double precision solution.
+- **Switches:** `accel::set_card` and `accel::set_processor_single` at run time, the environment variables
+  `FEM_CONTACT_ACCEL`, `FEM_CONTACT_CARD` and `FEM_CONTACT_PROCESSOR_SINGLE` for their first values; `accel::found`
+  and `accel::known` name the card.
+- **Measured** on a bolted flange with 1.05 million unknowns and 14 contact rounds (Ryzen with eight cores, Radeon
+  AI PRO R9700): with two threads 791 s on the processor, 500 s in single precision, 274 s with the card; with
+  four threads 449 s, 323 s and 235-253 s; with eight threads 283 s, 251-265 s and 264-297 s.
+
 ## 0.5.0
 
 - **Nested dissection:** the module `nd` orders the unknowns by multilevel nested dissection: supervariables,
