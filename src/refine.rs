@@ -20,8 +20,11 @@ use faer::{MatMut, MatRef};
 /// Most refinement steps.
 const STEPS: usize = 12;
 
-/// Residual against the right-hand side at which the steps end.
-const ENOUGH: f64 = 1e-10;
+/// Residual against the right-hand side at which the steps end. At 1e-12
+/// the results of a contact analysis with 726 000 unknowns match the
+/// double precision factorisation in every printed digit, for about one
+/// step more than 1e-10 needs.
+const ENOUGH: f64 = 1e-12;
 
 /// `y += A x` for the columns `columns` of the symmetric matrix given by
 /// its lower triangle.

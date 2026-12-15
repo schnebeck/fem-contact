@@ -9,6 +9,10 @@ All notable changes of `fem-contact`, newest first. The project follows
   driver and runtime versions, failing calls with their status, and the name and memory of the card taken.
   `FEM_CONTACT_TRACE` prints the lines as well.
 - **CUDA card name:** the name of an NVIDIA card comes from the driver library (`nvcuda.dll`, `libcuda.so.1`).
+- **Refinement to 1e-12:** the conjugate gradients after a single precision factorisation run until the residual is
+  below 1e-12 of the load. On a bolted flange with 726 000 unknowns the results then match the double precision
+  factorisation in every printed digit, where 1e-10 left the last digit of six values different; it takes about
+  one step more, 3 instead of 2.
 
 ## 0.6.1
 
