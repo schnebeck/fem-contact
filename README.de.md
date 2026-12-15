@@ -194,14 +194,14 @@ mit wenigen Kernen.
 
 | Threads | Prozessor (faer) | Prozessor, einfache Genauigkeit | Grafikkarte |
 | --- | --- | --- | --- |
-| 2 | 791 s | 500 s | 274 s |
-| 4 | 449 s | 323 s | 235–253 s |
-| 8 | 283 s | 251–265 s | 264–297 s |
+| 2 | 797 s | 532 s | 311 s |
+| 4 | 450 s | 348 s | 310 s |
+| 8 | 286 s | 278 s | 316 s |
 
 Gemessen wurde eine ganze Kontaktrechnung eines verschraubten Flanschs mit 1,05 Millionen Unbekannten und 14
-Runden auf einem Ryzen mit acht Kernen und einer Radeon AI PRO R9700. Die Schraubenkräfte stimmen in allen
-ausgegebenen Stellen überein. Mit vielen schnellen Kernen bringt die Karte wenig, zumal die Threads des Prozessors
-dann auch den Treiber der Karte ausbremsen.
+Runden auf einem Ryzen mit acht Kernen und einer Radeon AI PRO R9700, nachgerechnet bis zu einem Rest von 1e-12.
+Alle Ergebnisse stimmen in allen ausgegebenen Stellen überein. Mit vielen schnellen Kernen lohnen weder einfache
+Genauigkeit noch Karte: Die Nachrechnung kostet dann etwa so viel, wie die schnellere Zerlegung spart.
 
 `accel::set_card` und `accel::set_processor_single` schalten beides zur Laufzeit. `FEM_CONTACT_ACCEL` wählt die
 Suche (`auto`, `hip`, `cuda`, `cpu` für die eigene Zerlegung ohne Karte, `off`); `FEM_CONTACT_CARD=0` und

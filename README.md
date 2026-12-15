@@ -184,13 +184,14 @@ option to compute those blocks in single precision on the processor, which pays 
 
 | Threads | Processor (faer) | Single precision on the processor | Card |
 | --- | --- | --- | --- |
-| 2 | 791 s | 500 s | 274 s |
-| 4 | 449 s | 323 s | 235-253 s |
-| 8 | 283 s | 251-265 s | 264-297 s |
+| 2 | 797 s | 532 s | 311 s |
+| 4 | 450 s | 348 s | 310 s |
+| 8 | 286 s | 278 s | 316 s |
 
 The table holds a whole contact analysis of a bolted flange with 1.05 million unknowns and 14 rounds on a Ryzen
-with eight cores and a Radeon AI PRO R9700; the bolt forces agree in every printed digit. With many fast cores the
-card gains little, since the processor threads also disturb the card's driver.
+with eight cores and a Radeon AI PRO R9700, refined to a residual of 1e-12; all results agree in every printed digit.
+With many fast cores neither single precision nor the card pays: the refinement then costs about as much as the
+faster factorisation saves.
 
 `accel::set_card` and `accel::set_processor_single` switch both at run time. `FEM_CONTACT_ACCEL` chooses the search
 (`auto`, `hip`, `cuda`, `cpu` for the own factorisation without a card, `off`), `FEM_CONTACT_CARD=0` and
